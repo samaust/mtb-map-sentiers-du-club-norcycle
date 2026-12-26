@@ -287,6 +287,7 @@ def poser_sentiers(source_osm, source_fatbike, source_gps, crs, emprise, mnt, vi
             if g is None:
                 g = {"genre": "sentier", "nom": e["nom"], "niveau": None, "usage": e["usage"]}
                 sortie.append(g)
+            g["niveau"] = e.get("niveau", g["niveau"])
             g["lignes"] = [m for l in e["lignes"] for m in poser(l)]
 
     sortie = [g for g in sortie if g["lignes"]]
