@@ -26,6 +26,12 @@ Les placer dans `tuiles-laz`, puis, avec Python 3 :
 
 Le résultat va dans `docs/donnees`, qui est déjà dans le dépôt : cette étape ne sert qu'à le refaire. L'option `--points` règle le nombre maximal de points gardés (6 millions par défaut, 8 octets chacun).
 
+Après tout changement dans `docs`, données comprises, lancer aussi :
+
+    python outils/versions.py
+
+Ce script inscrit dans `docs/index.html` l'empreinte de chaque fichier. Sans lui, un visiteur qui revient peut voir un mélange d'anciens et de nouveaux fichiers gardés par son navigateur.
+
 ## Voir la carte
 
     python -m http.server -d docs

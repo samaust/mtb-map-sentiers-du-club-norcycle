@@ -7,6 +7,7 @@ import pytest
 from pyproj import CRS
 
 import preparer
+import versions
 
 
 def ecrire(chemin, x, y, z, classe, epsg=2948):
@@ -108,3 +109,8 @@ def test_grand_trou_sur_l_eau():
         mnt, _, vide, eau, _ = preparer.faire_terrain(lire, 200, 200)
         assert vide[100, 100] == attendu and eau[100, 100] == 1 - attendu
         assert mnt[100, 100] == pytest.approx(77)
+
+
+def test_versions_a_jour():
+    """index.html porte l'empreinte des fichiers publiés ; sinon, lancer python outils/versions.py."""
+    assert (versions.DOCS / "index.html").read_text(encoding="utf-8") == versions.inscrire()
