@@ -49,7 +49,7 @@ def donnees(tmp_path):
     trace = [[v.transform(x0 + a, y0 + 150) for a in (100, 300)]]
     gps = tmp_path / "gps.json"
     gps.write_text(json.dumps({"retires": ["Fermé"], "chemins": trace, "sentiers": [
-        {"nom": "Corrigé", "usage": "vtt", "lignes": trace}, {"nom": "Ajouté", "usage": "vtt", "niveau": 0, "lignes": trace}]}))
+        {"nom": "Corrigé", "usage": "vtt", "lignes": trace}, {"nom": "Ajouté", "usage": "vtt", "niveau": 3, "lignes": trace}]}))
     bar = tmp_path / "bar.json"
     bar.write_text(json.dumps({"barrieres": [{"lieu": n, **p} for n, p in zip(("dehors", "dedans"), pts)]}))
     preparer.main([str(tmp_path / "a.laz"), "--sortie", str(tmp_path / "s"), "--osm", str(osm),
@@ -105,7 +105,7 @@ def test_traces_gps(donnees):
     tous = {g["nom"]: g for g in json.loads((s / "sentiers.json").read_text())}
     assert (tous[None]["genre"], tous[None]["longueur"]) == ("secondaire", 200)
     assert "Fermé" not in tous
-    for nom, niveau in ("Corrigé", 1), ("Ajouté", 0):
+    for nom, niveau in ("Corrigé", 1), ("Ajouté", 3):
         g = tous[nom]
         assert (g["niveau"], g["longueur"]) == (niveau, 200)
         assert g["lignes"][0][0][:2] == pytest.approx([100, 350], abs=.1)

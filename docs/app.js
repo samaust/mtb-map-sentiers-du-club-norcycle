@@ -6,8 +6,8 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 
 const $ = id => document.getElementById(id);
 const VIDE = 65535;
-const COULEURS = { 0: '#a3b1b6', 1: '#2fa84f', 2: '#2f78e0', 3: '#15171a' };
-const NIVEAUX = { 0: 'Très facile', 1: 'Facile', 2: 'Intermédiaire', 3: 'Difficile' };
+const COULEURS = { 1: '#2fa84f', 2: '#2f78e0', 3: '#15171a' };
+const NIVEAUX = { 1: 'Facile', 2: 'Intermédiaire', 3: 'Difficile' };
 const GENRES = { vtt: 'Vélo de montagne', oui: 'Fatbike, suit un sentier d\'été', 'en partie': 'Fatbike, suit en partie des sentiers d\'été', non: 'Fatbike, hiver seulement' };
 const etroit = matchMedia('(max-width:820px)');
 const calme = matchMedia('(prefers-reduced-motion:reduce)');
