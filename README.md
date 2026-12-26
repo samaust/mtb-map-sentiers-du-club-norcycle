@@ -2,7 +2,7 @@
 
 **[Voir la carte en ligne](https://samaust.github.io/mtb-map-sentiers-du-club-norcycle/)**
 
-Carte 3D des sentiers du club Norcycle, à Sept-Îles, dans un navigateur. Le relief et les arbres viennent des données Lidar du gouvernement du Québec, les tracés viennent d'OpenStreetMap.
+Carte 3D des sentiers du club Norcycle, à Sept-Îles, dans un navigateur. Le relief et les arbres viennent des données Lidar du gouvernement du Québec, les tracés viennent de traces GPS et d'OpenStreetMap.
 
 ## Refaire les données
 
@@ -42,13 +42,13 @@ Puis ouvrir http://localhost:8000. La page charge three.js depuis jsDelivr, il f
 
 - **Le sol** est une surface au pas de 2 m, ombrée à 1 m, faite des points classés sol (2) et eau (9). Les petits trous sont interpolés, et la couleur « Sol mesuré ou interpolé » montre où. À plus de 25 m d'un point mesuré, la surface est laissée vide, sauf sur l'eau, prolongée à plat.
 - **Les points** sont ceux à plus de 60 cm du sol : arbres, bâtiments, fils. S'il y en a trop, un échantillon au hasard est gardé. Le bruit (classes 7 et 18) est écarté.
-- **Les sentiers** sont posés sur le sol Lidar. Leur tracé OpenStreetMap peut s'écarter de quelques mètres du vrai sentier. Longueur, montée et descente sont calculées sur ce tracé, sans compter les bosses de moins de 2 m.
+- **Les sentiers** sont posés sur le sol Lidar. Leur tracé vient de la médiane de plusieurs sorties GPS, et d'OpenStreetMap là où aucune sortie ne passe. Il peut s'écarter de quelques mètres du vrai sentier. Les noms des sentiers absents d'OpenStreetMap viennent de Trailforks ; leur niveau n'est pas indiqué. Longueur, montée et descente sont calculées sur ce tracé, sans compter les bosses de moins de 2 m.
 - **Les routes et les chemins** viennent aussi d'OpenStreetMap et s'affichent séparément : routes (`unclassified`, `service`), chemins secondaires (`track` sans nom), autres chemins (le reste, sans nom).
-- **Le fatbike** a ses propres sentiers, affichés ou cachés séparément. Ils ont été relevés sur la carte d'hiver du club et calés sur les routes et le relief : l'écart peut atteindre 15 m. « Le Sommet », absent d'OpenStreetMap, vient d'une trace GPS, l'été comme l'hiver.
+- **Le fatbike** a ses propres sentiers, affichés ou cachés séparément. Ils suivent aussi les traces GPS, avec le même tracé que le sentier d'été quand les deux se confondent. Le reste a été relevé sur la carte d'hiver du club : Oupelaï et quelques courts raccords, où l'écart peut atteindre 15 m.
 - **Les barrières** sont placées là où plusieurs traces GPS montrent un ralentissement pour les passer à pied. L'écart peut atteindre une dizaine de mètres. Les positions sont dans `sources/barrieres.json`.
 - **La carte des droits fonciers** s'ouvre à part, avec le bouton du panneau : c'est l'image `docs/carte-droits-fonciers.png`, et non une couche de la vue 3D. Elle est sans portée légale et plusieurs limites y sont approximatives.
 
-Les tracés sont dans `sources/chemins-osm.json`, avec la requête Overpass qui les a produits, et dans `sources/sentiers-fatbike.json`. Le Sentier à Jo et le Sentier du belvédère abandonné, des sentiers de marche, sont exclus dans `outils/preparer.py`.
+Les tracés sont dans `sources/chemins-osm.json`, avec la requête Overpass qui les a produits, et dans `sources/sentiers-fatbike.json`. Ceux de `sources/sentiers-gps.json` les remplacent ou les complètent. Le Sentier à Jo et le Sentier du belvédère abandonné, des sentiers de marche, sont exclus dans `outils/preparer.py`. « La Crève Yeux » d'OpenStreetMap est retiré : Trailforks donne ce nom à une autre boucle, à côté, et ce tracé reste affiché l'hiver comme partie de Banquise.
 
 ## Essais
 
@@ -58,7 +58,7 @@ Les tracés sont dans `sources/chemins-osm.json`, avec la requête Overpass qui 
 ## Licences
 
 - Lidar : © Gouvernement du Québec, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.fr). Données modifiées : filtrées, allégées et converties.
-- Tracés : © contributeurs OpenStreetMap, [ODbL](https://opendatacommons.org/licenses/odbl/) ; Samuel Austin pour les données GPS du sentier « Le Sommet » et des barrières.
+- Tracés : © contributeurs OpenStreetMap, [ODbL](https://opendatacommons.org/licenses/odbl/) ; Samuel Austin pour les données GPS des sentiers et des barrières.
 - Carte des droits fonciers : MRNF, © Gouvernement du Québec ; rôle d'évaluation 2026 ; Ville de Sept-Îles, règlement 2022-528 et matrice graphique (Géocentralis) ; mêmes tracés que ci-dessus. Consulté le 26 décembre 2026.
 - Code : Apache 2.0.
 - Librairie chargée par la page : [three.js](https://threejs.org/) 0.180.0 et ses modules complémentaires, © three.js authors, [MIT](https://github.com/mrdoob/three.js/blob/r180/LICENSE).
