@@ -24,7 +24,8 @@ from scipy import ndimage
 BRUIT = (7, 18)
 SOL, BATIMENT, EAU = 2, 6, 9
 VIDE = 65535
-EXCLUS = {793635172}   # Sentier à Jo : sentier de marche
+# Sentiers de marche : Sentier à Jo, puis Sentier du belvédère abandonné et son pont
+EXCLUS = {793635172, 919968120, 919968121, 919968122}
 BLOC = 500          # côté d'un bloc, en mètres (au plus 510, pour les index à 16 bits de la page)
 PAS = 2             # pas du maillage du terrain, en mètres
 HAUT_MIN = 0.6      # plus bas, la surface du sol montre déjà le point

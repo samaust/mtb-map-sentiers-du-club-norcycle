@@ -29,7 +29,7 @@ Puis ouvrir http://localhost:8000. La page charge three.js depuis jsDelivr, il f
 - **Les sentiers** sont posés sur le sol Lidar. Leur tracé OpenStreetMap peut s'écarter de quelques mètres du vrai sentier. Longueur, montée et descente sont calculées sur ce tracé, sans compter les bosses de moins de 2 m.
 - **Le fatbike** a ses propres sentiers, affichés ou cachés séparément. Ils ont été relevés sur la carte d'hiver du club et calés sur les routes et le relief : l'écart peut atteindre 15 m. « Le Sommet », absent d'OpenStreetMap, vient de la même carte.
 
-Les tracés sont dans `sources/chemins-osm.json`, avec la requête Overpass qui les a produits, et dans `sources/sentiers-fatbike.json`. Le Sentier à Jo, un sentier de marche, est exclu dans `outils/preparer.py`.
+Les tracés sont dans `sources/chemins-osm.json`, avec la requête Overpass qui les a produits, et dans `sources/sentiers-fatbike.json`. Le Sentier à Jo et le Sentier du belvédère abandonné, des sentiers de marche, sont exclus dans `outils/preparer.py`.
 
 ## Essais
 
