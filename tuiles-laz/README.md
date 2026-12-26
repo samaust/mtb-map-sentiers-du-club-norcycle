@@ -1,12 +1,5 @@
 # Tuiles Lidar
 
-Déposer ici les six tuiles LAZ du secteur, sans changer leur nom :
-
-- 24_3815574F06_DC
-- 24_3825574F06_DC
-- 24_3835574F06_DC
-- 24_3815575F06_DC
-- 24_3825575F06_DC
-- 24_3835575F06_DC
+Pour refaire les données de la carte, placer ici les six tuiles LAZ de la version [lidar-v1](https://github.com/samaust/mtb-map-sentiers-du-club-norcycle/releases/tag/lidar-v1). Git les ignore, à cause de leur poids.
 
 Source : © Gouvernement du Québec, CC BY 4.0.

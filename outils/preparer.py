@@ -24,7 +24,7 @@ from scipy import ndimage
 BRUIT = (7, 18)
 SOL, BATIMENT, EAU = 2, 6, 9
 VIDE = 65535
-BLOC = 250          # côté d'un bloc, en mètres
+BLOC = 500          # côté d'un bloc, en mètres (au plus 510, pour les index à 16 bits de la page)
 PAS = 2             # pas du maillage du terrain, en mètres
 HAUT_MIN = 0.6      # plus bas, la surface du sol montre déjà le point
 NIVEAUX = (0.15, 0.35, 0.50)  # part des points dans chaque niveau de détail
@@ -126,8 +126,11 @@ def faire_terrain(lire, largeur, hauteur):
     mesure = (nombre > 0).reshape(forme)
     mnt = np.where(mesure, (somme / np.maximum(nombre, 1)).reshape(forme), np.nan)
     eau = (eau > nombre / 2).reshape(forme)
-    distance = ndimage.distance_transform_edt(~mesure)
-    return combler(mnt), mesure, distance > TROU_MAX, eau, classes
+    distance, (py, px) = ndimage.distance_transform_edt(~mesure, return_indices=True)
+    # l'eau calme renvoie peu de points : une cellule sans mesure prend la nature de la plus
+    # proche mesurée, et un grand trou n'est comblé que sur l'eau, qui est plate
+    eau = ndimage.median_filter(eau[py, px], 5)
+    return combler(mnt), mesure, (distance > TROU_MAX) & ~eau, eau, classes
 
 
 def ecrire_points(lire, mnt, meta, dossier, budget):

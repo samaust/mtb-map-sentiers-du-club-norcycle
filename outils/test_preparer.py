@@ -57,16 +57,17 @@ def test_terrain(donnees):
 def test_points(donnees):
     s, m = donnees
     assert 48_000 < m["points_gardes"] < 52_000 < m["points_hors_sol"]
-    b = next(b for b in m["blocs"] if b["x"] == 250 and b["y"] == 0)
+    b = next(b for b in m["blocs"] if b["x"] == 0 and b["y"] == 0)
     n = b["n"][2]
     brut = (s / "points" / f"{b['id']}-2.bin").read_bytes()
     assert len(brut) == n * 8
     p = np.frombuffer(brut[:n * 6], "<u2").reshape(-1, 3)
-    x, y, z = 250 + p[:, 0] / 100, 500 - p[:, 1] / 100, p[:, 2] / 100 + m["alt_min"]
+    x, y, z = p[:, 0] / 100, 500 - p[:, 1] / 100, p[:, 2] / 100 + m["alt_min"]
     # seulement les arbres : ni sol, ni bruit
     assert np.abs(z - (50 + x * .1 + y * .05 + 10)).max() < .05
     h = np.frombuffer(brut[n * 6:], "u1").reshape(-1, 2)[:, 0] / 5
-    assert np.abs(h - 10).max() < 1
+    mesure = np.hypot(x - 250, y - 250) > 65        # hors du trou, où le sol est interpolé
+    assert np.abs(h - 10)[mesure].max() < .5
 
 
 def test_sentier(donnees):
@@ -88,3 +89,14 @@ def test_denivele_ignore_le_bruit():
 def test_rabouter():
     a, b, c = [[0, 0, 1], [5, 0, 2]], [[9, 0, 4], [5, 0, 2]], [[50, 0, 0], [60, 0, 0]]
     assert preparer.rabouter([a, c, b]) == [[[0, 0, 1], [5, 0, 2], [9, 0, 4]], c]
+
+
+def test_grand_trou_sur_l_eau():
+    x, y = (a.ravel() + .5 for a in np.meshgrid(np.arange(200.), np.arange(200.)))
+    for classe, attendu in ((9, 0), (2, 1)):
+        g = np.hypot(x - 100, y - 100) > 50
+        n = int(g.sum())
+        lire = lambda: [(x[g], y[g], np.full(n, 77.), np.full(n, classe), None)]
+        mnt, _, vide, eau, _ = preparer.faire_terrain(lire, 200, 200)
+        assert vide[100, 100] == attendu and eau[100, 100] == 1 - attendu
+        assert mnt[100, 100] == pytest.approx(77)
