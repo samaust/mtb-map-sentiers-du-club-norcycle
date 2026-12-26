@@ -13,8 +13,12 @@ const calme = matchMedia('(prefers-reduced-motion:reduce)');
 const metres = v => v >= 1000 ? (v / 1000).toLocaleString('fr-CA', { maximumFractionDigits: 1 }) + ' km' : Math.round(v) + ' m';
 const dire = t => { $('etat').textContent = t; };
 
+// empreintes inscrites par outils/versions.py : un fichier modifié change d'adresse et n'est jamais pris dans le cache
+const VERSIONS = JSON.parse($('versions').textContent);
+const adresse = nom => `donnees/${nom}?v=${VERSIONS[nom.split('/')[0]]}`;
+
 async function lire(nom, suivi) {
-  const r = await fetch('donnees/' + nom);
+  const r = await fetch(adresse(nom));
   if (!r.ok) throw new Error(`${nom} : ${r.status}`);
   if (!suivi) return r;
   const lecteur = r.body.getReader(), bouts = [];
@@ -31,7 +35,7 @@ async function demarrer() {
     [hauteurs, sentiers, ombrage] = await Promise.all([
       lire('terrain.bin', n => dire(`Chargement du relief… ${Math.round(100 * n / total)} %`)).then(b => new Uint16Array(b)),
       lire('sentiers.json').then(r => r.json()),
-      new THREE.TextureLoader().loadAsync('donnees/ombrage.png')]);
+      new THREE.TextureLoader().loadAsync(adresse('ombrage.png'))]);
   } catch (e) {
     console.error(e);
     return dire("Les données Lidar n'ont pas pu être chargées. Le README explique comment les préparer.");
