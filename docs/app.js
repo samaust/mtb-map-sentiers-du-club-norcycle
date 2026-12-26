@@ -1,0 +1,491 @@
+import * as THREE from 'three';
+import { MapControls } from 'three/addons/controls/MapControls.js';
+import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
+
+const $ = id => document.getElementById(id);
+const VIDE = 65535;
+const COULEURS = { 1: '#2fa84f', 2: '#2f78e0', 3: '#15171a' };
+const GENRES = { vtt: 'Vélo de montagne', oui: 'Fatbike, suit un sentier d\'été', 'en partie': 'Fatbike, suit en partie des sentiers d\'été', non: 'Fatbike, hiver seulement' };
+const etroit = matchMedia('(max-width:820px)');
+const calme = matchMedia('(prefers-reduced-motion:reduce)');
+const metres = v => v >= 1000 ? (v / 1000).toLocaleString('fr-CA', { maximumFractionDigits: 1 }) + ' km' : Math.round(v) + ' m';
+const dire = t => { $('etat').textContent = t; };
+
+async function lire(nom, suivi) {
+  const r = await fetch('donnees/' + nom);
+  if (!r.ok) throw new Error(`${nom} : ${r.status}`);
+  if (!suivi) return r;
+  const lecteur = r.body.getReader(), bouts = [];
+  let n = 0;
+  for (let e; !(e = await lecteur.read()).done;) { bouts.push(e.value); suivi(n += e.value.length); }
+  return new Blob(bouts).arrayBuffer();
+}
+
+async function demarrer() {
+  let meta, hauteurs, sentiers, ombrage;
+  try {
+    meta = await (await lire('meta.json')).json();
+    const total = (meta.largeur / meta.pas + 1) * (meta.hauteur / meta.pas + 1) * 2;
+    [hauteurs, sentiers, ombrage] = await Promise.all([
+      lire('terrain.bin', n => dire(`Chargement du relief… ${Math.round(100 * n / total)} %`)).then(b => new Uint16Array(b)),
+      lire('sentiers.json').then(r => r.json()),
+      new THREE.TextureLoader().loadAsync('donnees/ombrage.png')]);
+  } catch (e) {
+    console.error(e);
+    return dire("Les données Lidar n'ont pas pu être chargées. Le README explique comment les préparer.");
+  }
+
+  const L = meta.largeur, H = meta.hauteur, pas = meta.pas, colonnes = L / pas + 1, rangees = H / pas + 1;
+  const amplitude = [meta.alt[0] - meta.alt_min, meta.alt[1] - meta.alt_min];
+
+  let rendu;
+  try { rendu = new THREE.WebGLRenderer({ antialias: true, stencil: true }); }
+  catch { return dire("Ce navigateur n'arrive pas à afficher la 3D (WebGL 2 requis)."); }
+  $('scene').prepend(rendu.domElement);
+  const scene = new THREE.Scene(), monde = new THREE.Group();
+  scene.add(monde);
+  // Repère : x vers l'est, z vers le sud, y = altitude au-dessus de alt_min. Origine au centre du secteur.
+  const camera = new THREE.PerspectiveCamera(45, 1, 2, 15000);
+  const controles = new MapControls(camera, rendu.domElement);
+  Object.assign(controles, { maxPolarAngle: 1.48, minDistance: 25, maxDistance: 7000, enableDamping: !calme.matches, dampingFactor: .12, zoomToCursor: true });
+
+  /* ---------- sol ---------- */
+  const haut = (i, j) => hauteurs[Math.min(rangees - 1, Math.max(0, j)) * colonnes + Math.min(colonnes - 1, Math.max(0, i))];
+  // hauteur du sol (m au-dessus de alt_min) en x, z du repère ; NaN hors mesure
+  function sol(x, z) {
+    const u = (x + L / 2) / pas, v = (z + H / 2) / pas, i = Math.floor(u), j = Math.floor(v);
+    if (i < 0 || j < 0 || i >= colonnes - 1 || j >= rangees - 1) return NaN;
+    const a = haut(i, j), b = haut(i + 1, j), c = haut(i, j + 1), d = haut(i + 1, j + 1);
+    if (Math.max(a, b, c, d) === VIDE) return NaN;
+    const p = u - i, q = v - j;
+    return ((a * (1 - p) + b * p) * (1 - q) + (c * (1 - p) + d * p) * q) / 100;
+  }
+
+  ombrage.colorSpace = THREE.NoColorSpace;
+  ombrage.anisotropy = rendu.capabilities.getMaxAnisotropy();
+  const rampe = `
+    vec3 rampe(float t){
+      t=clamp(t,0.,1.);
+      vec3 a=vec3(.16,.35,.42),b=vec3(.36,.60,.52),c=vec3(.87,.82,.56),d=vec3(.80,.47,.29),e=vec3(.97,.95,.92);
+      return t<.25?mix(a,b,t*4.):t<.5?mix(b,c,t*4.-1.):t<.75?mix(c,d,t*4.-2.):mix(d,e,t*4.-3.);
+    }`;
+  const uSol = { ombre: { value: ombrage }, mode: { value: 0 }, courbes: { value: 0 }, taille: { value: new THREE.Vector2(L, H) },
+    alt: { value: new THREE.Vector2(...amplitude) }, base: { value: meta.alt_min } };
+  const matSol = new THREE.ShaderMaterial({
+    uniforms: uSol, side: THREE.DoubleSide,
+    vertexShader: `attribute float pente; varying vec3 p; varying float s;
+      void main(){ p=position; s=pente; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+    fragmentShader: `uniform sampler2D ombre; uniform int mode; uniform float courbes,base; uniform vec2 taille,alt; varying vec3 p; varying float s; ${rampe}
+      void main(){
+        vec2 uv=vec2(p.x/taille.x+.5,.5-p.z/taille.y);
+        vec3 o=texture2D(ombre,uv).rgb;
+        vec3 c=mix(vec3(.60,.62,.58),vec3(.95,.94,.90),clamp((p.y-alt.x)/(alt.y-alt.x)*1.4+.45,0.,1.));
+        if(mode==1) c=rampe((p.y-alt.x)/(alt.y-alt.x));
+        if(mode==2) c=rampe(s/100.);
+        if(mode==3) c=mix(vec3(.93),vec3(.93,.45,.24),o.b);
+        c*=.30+.85*o.r;
+        if(mode==0||mode==1) c=mix(c,vec3(.27,.50,.58)*(.55+.55*o.r),o.g);
+        if(courbes>.5){
+          float a=(p.y+base)/5., d=abs(fract(a-.5)-.5)/max(fwidth(a),1e-5);
+          bool maitre=abs(mod(floor(a+.5),5.))<.5;
+          c=mix(c,vec3(.25,.17,.10),(1.-smoothstep(maitre?.8:.3,maitre?1.8:1.2,d))*(maitre?.75:.45)*(1.-o.g));
+        }
+        gl_FragColor=vec4(c,1.);
+      }` });
+  const parBloc = meta.bloc / pas;
+  const maille = (l, h, plein) => {
+    const t = [];
+    for (let j = 0; j < h; j++) for (let i = 0; i < l; i++) {
+      const a = j * (l + 1) + i, b = a + 1, c = a + l + 1, d = c + 1;
+      if (plein(a, c, b)) t.push(a, c, b);
+      if (plein(b, c, d)) t.push(b, c, d);
+    }
+    return new THREE.BufferAttribute(new Uint16Array(t), 1);
+  };
+  const commun = new Map();
+  for (let j0 = 0; j0 < rangees - 1; j0 += parBloc) for (let i0 = 0; i0 < colonnes - 1; i0 += parBloc) {
+    const l = Math.min(parBloc, colonnes - 1 - i0), h = Math.min(parBloc, rangees - 1 - j0);
+    const pos = new Float32Array((l + 1) * (h + 1) * 3), pente = new Uint8Array((l + 1) * (h + 1));
+    let troue = false;
+    for (let j = 0, k = 0; j <= h; j++) for (let i = 0; i <= l; i++, k++) {
+      const I = i0 + i, J = j0 + j, v = haut(I, J);
+      const e = haut(I + 1, J), o = haut(I - 1, J), s = haut(I, J + 1), n = haut(I, J - 1);
+      const vide = v === VIDE;
+      troue ||= vide;
+      pos[k * 3] = I * pas - L / 2; pos[k * 3 + 1] = vide ? NaN : v / 100; pos[k * 3 + 2] = J * pas - H / 2;
+      pente[k] = Math.max(e, o, s, n) === VIDE ? 0 : Math.min(255, Math.hypot(e - o, s - n) / (2 * pas)); // en %
+    }
+    const g = new THREE.BufferGeometry();
+    if (troue) {
+      const ok = k => !Number.isNaN(pos[k * 3 + 1]);
+      g.setIndex(maille(l, h, (a, b, c) => ok(a) && ok(b) && ok(c)));
+      for (let k = 1; k < pos.length; k += 3) if (Number.isNaN(pos[k])) pos[k] = 0;
+    } else {
+      const cle = l + 'x' + h;
+      if (!commun.has(cle)) commun.set(cle, maille(l, h, () => true));
+      g.setIndex(commun.get(cle));
+    }
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('pente', new THREE.BufferAttribute(pente, 1));
+    monde.add(new THREE.Mesh(g, matSol));
+  }
+
+  /* ---------- sentiers ----------
+     Dessinés après le sol et avant les points : ils marquent le stencil, et les points
+     ne se dessinent pas par-dessus. Un sentier reste donc visible sous les arbres,
+     mais une colline le cache. */
+  const reperes = [], traits = { vtt: new THREE.Group(), fatbike: new THREE.Group(), chemin: new THREE.Group() };
+  monde.add(traits.vtt, traits.fatbike, traits.chemin);
+  const marque = { stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp };
+  const versMonde = ([x, y, z], monte = 1.2) => [x - L / 2, z - meta.alt_min + monte, y - H / 2];
+  for (const s of sentiers) {
+    const pos = s.lignes.flatMap(l => l.slice(1).flatMap((p, i) => [...versMonde(l[i]), ...versMonde(p)]));
+    const g = new LineSegmentsGeometry().setPositions(pos);
+    const trait = (couleur, largeur, ordre) => {
+      const t = new LineSegments2(g, new LineMaterial({ color: couleur, linewidth: largeur, depthWrite: false, ...marque }));
+      t.renderOrder = ordre;
+      return t;
+    };
+    if (s.genre !== 'sentier') {
+      traits.chemin.add(trait(s.genre === 'route' ? '#6b6f70' : '#a08a6c', s.genre === 'route' ? 3 : 1.5, 1));
+      continue;
+    }
+    // le fatbike a une bordure bleu glace plus large, dessinée sous les sentiers d'été
+    const hiver = s.usage === 'fatbike';
+    s.style = hiver ? ['#7fdcff', 9] : ['#ffffff', 6];
+    s.bord = trait(...s.style, hiver ? 2 : 4);
+    s.trait = trait(COULEURS[s.niveau] ?? '#8a5a2b', 3.5, hiver ? 3 : 5);
+    s.trait.userData = s;
+    traits[s.usage].add(s.bord, s.trait);
+    const l = s.lignes[0];
+    s.ancre = new THREE.Vector3(...versMonde(l[l.length >> 1], 3));
+    s.nomEl = document.createElement('span');
+    s.nomEl.textContent = s.nom;
+    $('noms').append(s.nomEl);
+    s.bouton = document.createElement('button');
+    s.bouton.setAttribute('aria-pressed', false);
+    const icone = document.createElement('i'), nom = document.createElement('span'), dist = document.createElement('small');
+    icone.className = 'n' + (s.niveau ?? 0);
+    icone.title = { 1: 'Facile', 2: 'Intermédiaire', 3: 'Difficile' }[s.niveau] ?? '';
+    nom.textContent = s.nom; dist.textContent = metres(s.longueur);
+    s.bouton.append(icone, nom, dist);
+    s.bouton.onclick = () => choisir(choix === s ? null : s, true);
+    $('liste-' + s.usage).append(s.bouton);
+    reperes.push(s);
+  }
+  const visible = s => $('voir-' + s.usage).checked;
+  reperes.sort((a, b) => b.longueur - a.longueur);
+
+  /* ---------- points ---------- */
+  const uPoints = { mode: { value: 0 }, echelle: { value: 1 }, grain: { value: 1 }, alt: { value: new THREE.Vector2(...amplitude) } };
+  const matPoints = new THREE.ShaderMaterial({
+    uniforms: uPoints, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc,
+    vertexShader: `attribute vec2 infos; uniform int mode; uniform float echelle,grain; uniform vec2 alt; varying vec3 c; ${rampe}
+      void main(){
+        float h=infos.x*.2;
+        vec4 m=modelViewMatrix*vec4(position.xzy,1.);
+        gl_Position=projectionMatrix*m;
+        gl_PointSize=clamp(echelle*grain/-m.z,1.5,16.);
+        float t=clamp(h/16.,0.,1.);
+        c=t<.5?mix(vec3(.13,.24,.18),vec3(.24,.44,.27),t*2.):mix(vec3(.24,.44,.27),vec3(.66,.77,.42),t*2.-1.);
+        if(mode==1) c=rampe((position.z*.01-alt.x)/(alt.y-alt.x));
+        if(mode==2) c=vec3(.12+.85*infos.y/255.);
+      }`,
+    fragmentShader: `varying vec3 c; void main(){ vec2 q=gl_PointCoord-.5; if(dot(q,q)>.25) discard; gl_FragColor=vec4(c*(1.1-.5*gl_PointCoord.y),1.); }` });
+  const nuage = new THREE.Group();
+  monde.add(nuage);
+  const attente = meta.blocs.flatMap(b => b.n.map((n, k) => ({ b, n, k }))).filter(t => t.n);
+  let enCours = 0, affiches = 0, echecs = 0;
+  const niveauMax = () => +$('densite').value;
+
+  function charger() {
+    const c = controles.target;
+    while (enCours < 6 && $('voir-points').checked) {
+      let meilleur = -1, score = Infinity;
+      attente.forEach((t, i) => {
+        if (t.k >= niveauMax()) return;
+        const d = Math.hypot(t.b.x + meta.bloc / 2 - L / 2 - c.x, t.b.y + meta.bloc / 2 - H / 2 - c.z) + t.k * 1e5;
+        if (d < score) { score = d; meilleur = i; }
+      });
+      if (meilleur < 0) break;
+      const [t] = attente.splice(meilleur, 1);
+      enCours++;
+      lire(`points/${t.b.id}-${t.k}.bin`).then(r => r.arrayBuffer()).then(brut => ajouter(t, brut))
+        .catch(e => { console.error(e); echecs++; }).finally(() => { enCours--; charger(); compter(); });
+    }
+    compter();
+  }
+  function ajouter({ b, n, k }, brut) {
+    if (brut.byteLength !== n * 8) throw new Error(`bloc ${b.id}-${k} : taille inattendue`);
+    const g = new THREE.BufferGeometry(), c = meta.bloc * 50;
+    g.setAttribute('position', new THREE.BufferAttribute(new Uint16Array(brut, 0, n * 3), 3));
+    g.setAttribute('infos', new THREE.BufferAttribute(new Uint8Array(brut, n * 6, n * 2), 2));
+    // la géométrie est en cm, axes permutés dans le shader : la sphère est donc fournie à la main
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(c, (b.z[0] + b.z[1]) / 2, c), Math.hypot(c, c, (b.z[1] - b.z[0]) / 2));
+    const p = new THREE.Points(g, matPoints);
+    p.position.set(b.x - L / 2, 0, b.y - H / 2);
+    p.scale.setScalar(.01);
+    p.renderOrder = 6;
+    p.userData.k = k;
+    p.visible = k < niveauMax();
+    nuage.add(p);
+    demander();
+  }
+  function compter() {
+    affiches = nuage.children.reduce((s, p) => s + (p.visible ? p.geometry.attributes.position.count : 0), 0);
+    // des points plus gros quand il y en a moins, pour que la forêt reste lisible
+    uPoints.grain.value = Math.min(2.5, Math.max(.4, 1.1 * Math.sqrt(L * H / Math.max(1, affiches))));
+    const millions = (affiches / 1e6).toLocaleString('fr-CA', { maximumFractionDigits: 1 });
+    dire(!$('voir-points').checked ? 'Relief seul.' : `${millions} million${affiches >= 2e6 ? 's' : ''} de points Lidar`
+      + (enCours ? ', chargement…' : '.') + (echecs ? ` ${echecs} blocs n'ont pas pu être chargés.` : ''));
+  }
+
+  /* ---------- rendu à la demande ---------- */
+  let demande = 0, vol = null;
+  const demander = () => { demande ||= requestAnimationFrame(image); };
+  const v = new THREE.Vector3();
+  function image(t) {
+    demande = 0;
+    if (vol) {
+      vol.debut ??= t;
+      const a = Math.min(1, (t - vol.debut) / vol.duree), e = a * a * (3 - 2 * a);
+      camera.position.lerpVectors(vol.c0, vol.c1, e);
+      controles.target.lerpVectors(vol.t0, vol.t1, e);
+      if (a === 1) vol = null;
+    }
+    const bouge = controles.update();
+    const s = sol(camera.position.x, camera.position.z) * monde.scale.y + 4;
+    if (camera.position.y < s) camera.position.y = s;
+    rendu.render(scene, camera);
+    placerNoms();
+    $('aiguille').style.transform = `rotate(${controles.getAzimuthalAngle()}rad)`;
+    if (bouge || vol) demander();
+  }
+  // Avance le long d'un rayon jusqu'au sol ; renvoie le point touché ou null.
+  function toucher(origine, dir, max = 12000) {
+    const ex = monde.scale.y;
+    let dist = 0;
+    for (let k = 0; k < 900 && dist < max; k++) {
+      const x = origine.x + dir.x * dist, y = origine.y + dir.y * dist, z = origine.z + dir.z * dist;
+      const g = sol(x, z) * ex;
+      if (y < g) return new THREE.Vector3(x, g, z);
+      if (dir.y > 0 && y > amplitude[1] * ex) return null;
+      dist += Math.max(1, Number.isNaN(g) ? Math.max(5, (y - amplitude[1] * ex) * .5) : (y - g) * .4);
+    }
+    return null;
+  }
+  function placerNoms() {
+    const l = rendu.domElement.clientWidth, h = rendu.domElement.clientHeight, pris = [];
+    const montrer = $('voir-noms').checked;
+    for (const s of choix ? [choix, ...reperes.filter(r => r !== choix)] : reperes) {
+      v.copy(s.ancre); v.y *= monde.scale.y;
+      const loin = v.distanceTo(camera.position), dir = v.clone().sub(camera.position).normalize();
+      const p = v.clone().project(camera);
+      const w = s.nomEl.offsetWidth || 90, x = (p.x + 1) / 2 * l - w / 2, y = (1 - p.y) / 2 * h - 34;
+      const boite = [x - 4, y - 4, x + w + 4, y + 26];
+      const libre = montrer && visible(s) && p.z < 1 && x > 0 && y > 60 && x + w < l && y + 24 < h
+        && !pris.some(b => boite[0] < b[2] && boite[2] > b[0] && boite[1] < b[3] && boite[3] > b[1])
+        && !toucher(camera.position, dir, loin - 12);
+      s.nomEl.style.visibility = libre ? 'visible' : 'hidden';
+      if (libre) { pris.push(boite); s.nomEl.style.transform = `translate(${x}px,${y}px)`; }
+    }
+  }
+  function dimensionner() {
+    const l = $('scene').clientWidth, h = $('scene').clientHeight;
+    if (!l || !h) return;
+    rendu.setPixelRatio(Math.min(devicePixelRatio, etroit.matches ? 1.5 : 2));
+    rendu.setSize(l, h);
+    camera.aspect = l / h;
+    camera.updateProjectionMatrix();
+    uPoints.echelle.value = h * rendu.getPixelRatio() / (2 * Math.tan(camera.fov * Math.PI / 360));
+    demander();
+  }
+  const fond = () => { rendu.setClearColor(getComputedStyle($('scene')).backgroundColor); demander(); };
+  new ResizeObserver(dimensionner).observe($('scene'));
+  new MutationObserver(fond).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  matchMedia('(prefers-color-scheme:dark)').addEventListener('change', fond);
+  controles.addEventListener('change', demander);
+  controles.addEventListener('start', () => { vol = null; });
+  controles.listenToKeyEvents(rendu.domElement);
+  rendu.domElement.tabIndex = 0;
+
+  /* ---------- vues ---------- */
+  function aller(cible, position) {
+    if (calme.matches) { controles.target.copy(cible); camera.position.copy(position); }
+    else vol = { t0: controles.target.clone(), c0: camera.position.clone(), t1: cible, c1: position, duree: 900 };
+    demander();
+  }
+  // Cadre une boîte de points (repère du monde) selon une direction de vue.
+  function cadrer(boite, direction, marge = 1.1) {
+    const centre = boite.getCenter(new THREE.Vector3()), d = direction.clone().normalize();
+    const f = Math.tan(camera.fov * Math.PI / 360);
+    const droite = new THREE.Vector3(0, 1, 0).cross(d).normalize(), dessus = d.clone().cross(droite);
+    let recul = 90;
+    for (let k = 0; k < 8; k++) {
+      v.set(boite[k & 1 ? 'max' : 'min'].x, boite[k & 2 ? 'max' : 'min'].y, boite[k & 4 ? 'max' : 'min'].z).sub(centre);
+      recul = Math.max(recul, v.dot(d) + marge * Math.max(Math.abs(v.dot(droite)) / f / camera.aspect, Math.abs(v.dot(dessus)) / f));
+    }
+    return [centre, centre.clone().addScaledVector(d, recul)];
+  }
+  const boiteDe = liste => {
+    const b = new THREE.Box3();
+    for (const s of liste) for (const l of s.lignes) for (const p of l) b.expandByPoint(v.set(...versMonde(p)));
+    b.min.y *= monde.scale.y; b.max.y *= monde.scale.y;
+    return b;
+  };
+  const OBLIQUE = new THREE.Vector3(0, .75, 1), DESSUS = new THREE.Vector3(0, 1, .001);
+  const ensemble = () => reperes.some(visible) ? boiteDe(reperes.filter(visible))
+    : new THREE.Box3(new THREE.Vector3(-L / 2, 0, -H / 2), new THREE.Vector3(L / 2, amplitude[1], H / 2));
+  $('vue-ensemble').onclick = () => aller(...cadrer(ensemble(), OBLIQUE));
+  $('vue-dessus').onclick = () => aller(...cadrer(choix ? boiteDe([choix]) : ensemble(), DESSUS));
+  $('nord').onclick = () => {
+    const d = camera.position.clone().sub(controles.target);
+    aller(controles.target.clone(), controles.target.clone().add(new THREE.Vector3(0, d.y, Math.max(.01, Math.hypot(d.x, d.z)))));
+  };
+
+  /* ---------- sentier choisi et profil ---------- */
+  let choix = null;
+  const curseur = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({ color: '#ff7a3c', depthTest: false }));
+  curseur.renderOrder = 7; curseur.visible = false;
+  scene.add(curseur);
+  function choisir(s, voler) {
+    if (choix) { choix.bord.material.color.set(choix.style[0]); choix.bord.material.linewidth = choix.style[1]; choix.bouton.setAttribute('aria-pressed', false); choix.nomEl.className = ''; }
+    choix = s; curseur.visible = false;
+    $('profil').hidden = !s;
+    if (s) {
+      s.bord.material.color.set('#ff7a3c'); s.bord.material.linewidth = 10;
+      s.bouton.setAttribute('aria-pressed', true); s.nomEl.className = 'choisi';
+      if (etroit.matches) plier(true);
+      const z = s.lignes.flat().map(p => p[2]);
+      $('p-nom').textContent = s.nom;
+      $('p-chiffres').textContent = `${GENRES[s.usage === 'vtt' ? 'vtt' : s.ete]} : ${metres(s.longueur)}, montée ${s.montee} m et descente ${s.descente} m dans le sens du tracé, de ${Math.round(Math.min(...z))} à ${Math.round(Math.max(...z))} m d'altitude`;
+      dessinerProfil();
+    }
+    // la vue 3D s'arrête au-dessus du profil
+    $('scene').style.bottom = s ? innerHeight - $('profil').getBoundingClientRect().top + 'px' : '';
+    dimensionner();
+    if (s) {
+      if (voler) aller(...cadrer(boiteDe([s]), OBLIQUE, 1.5));
+    }
+    demander();
+  }
+  let trace = [];
+  function dessinerProfil() {
+    const svg = $('p-svg'), l = svg.clientWidth, h = svg.clientHeight;
+    if (!choix || !l) return;
+    trace = []; let d = 0;
+    choix.lignes.forEach((ligne, n) => ligne.forEach((p, i) => {
+      if (i) d += Math.hypot(p[0] - ligne[i - 1][0], p[1] - ligne[i - 1][1]);
+      trace.push({ d, p, n });
+    }));
+    const z = trace.map(t => t.p[2]), milieu = (Math.min(...z) + Math.max(...z)) / 2;
+    const demi = Math.max(8, (Math.max(...z) - Math.min(...z)) / 2 * 1.1), bas = milieu - demi, sommet = milieu + demi;
+    const X = q => 46 + q / d * (l - 60), Y = a => h - 24 - (a - bas) / (sommet - bas) * (h - 34);
+    const unite = demi > 40 ? 20 : demi > 16 ? 10 : 5;
+    let sv = '';
+    for (let a = Math.ceil(bas / unite) * unite; a <= sommet; a += unite)
+      sv += `<line class="regle" x1="46" x2="${l - 14}" y1="${Y(a)}" y2="${Y(a)}"/><text x="40" y="${Y(a) + 4}" text-anchor="end">${a} m</text>`;
+    choix.lignes.forEach((_, n) => {
+      const t = trace.filter(q => q.n === n), c = t.map(q => `${X(q.d).toFixed(1)},${Y(q.p[2]).toFixed(1)}`).join('L');
+      sv += `<path class="aire" d="M${c}L${X(t.at(-1).d)},${h - 24}L${X(t[0].d)},${h - 24}Z"/><path class="trait" d="M${c}"/>`;
+    });
+    sv += `<text x="46" y="${h - 6}">0</text><text x="${l - 14}" y="${h - 6}" text-anchor="end">${metres(d)}</text><line class="curseur" y1="6" y2="${h - 24}" visibility="hidden"/>`;
+    svg.innerHTML = sv;
+    svg.onpointermove = e => {
+      const q = (e.clientX - svg.getBoundingClientRect().left - 46) / (l - 60) * d;
+      const t = trace.reduce((a, b) => Math.abs(b.d - q) < Math.abs(a.d - q) ? b : a);
+      const c = svg.querySelector('.curseur');
+      c.setAttribute('x1', X(t.d)); c.setAttribute('x2', X(t.d)); c.setAttribute('visibility', 'visible');
+      curseur.position.set(...versMonde(t.p, 2)); curseur.position.y *= monde.scale.y;
+      curseur.scale.setScalar(camera.position.distanceTo(curseur.position) * .009);
+      curseur.visible = true;
+      $('altitude').textContent = `${metres(t.d)} : ${t.p[2].toFixed(1).replace('.', ',')} m d'altitude`;
+      demander();
+    };
+    svg.onpointerleave = () => { curseur.visible = false; svg.querySelector('.curseur')?.setAttribute('visibility', 'hidden'); demander(); };
+  }
+  new ResizeObserver(() => {
+    dessinerProfil();
+    if (choix) $('scene').style.bottom = innerHeight - $('profil').getBoundingClientRect().top + 'px';
+  }).observe($('profil'));
+  $('p-fermer').onclick = () => choisir(null);
+
+  /* ---------- pointeur ---------- */
+  const rayon = new THREE.Raycaster();
+  rayon.params.Line2 = { threshold: 12 };
+  const viser = e => {
+    const r = rendu.domElement.getBoundingClientRect();
+    rayon.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), camera);
+    return toucher(rayon.ray.origin, rayon.ray.direction);
+  };
+  let depart = null;
+  rendu.domElement.addEventListener('pointerdown', e => { depart = [e.clientX, e.clientY]; });
+  rendu.domElement.addEventListener('pointermove', e => {
+    if (e.buttons || e.pointerType === 'touch') return;
+    const p = viser(e);
+    $('altitude').textContent = p ? `Sol à ${(p.y / monde.scale.y + meta.alt_min).toFixed(1).replace('.', ',')} m d'altitude` : '';
+  });
+  rendu.domElement.addEventListener('click', e => {
+    if (!depart || Math.hypot(e.clientX - depart[0], e.clientY - depart[1]) > 5) return;
+    const p = viser(e);
+    const [t] = rayon.intersectObjects(reperes.filter(visible).map(s => s.trait), false);
+    // un sentier caché derrière une colline ne se choisit pas
+    if (t && !(p && t.distance > p.distanceTo(camera.position) + 25)) choisir(t.object.userData, false);
+  });
+
+  /* ---------- réglages ---------- */
+  const relier = (id, f) => { $(id).addEventListener('input', () => { f(); demander(); }); f(); };
+  for (const u of ['vtt', 'fatbike']) relier('voir-' + u, () => {
+    traits[u].visible = $('voir-' + u).checked;
+    $('liste-' + u).hidden = !$('voir-' + u).checked;
+    if (choix && !visible(choix)) choisir(null);
+  });
+  relier('voir-chemins', () => { traits.chemin.visible = $('voir-chemins').checked; });
+  relier('voir-noms', () => {});
+  relier('voir-courbes', () => { uSol.courbes.value = +$('voir-courbes').checked; });
+  relier('mode-points', () => { uPoints.mode.value = +$('mode-points').value; });
+  relier('mode-sol', () => {
+    const m = uSol.mode.value = +$('mode-sol').value, e = $('echelle');
+    const degrade = 'linear-gradient(90deg,#29596b,#5c9985,#ded18f 50%,#cc784a,#f7f2eb)';
+    const bornes = [null, [`${Math.round(meta.alt[0])} m`, `${Math.round(meta.alt[1])} m`], ['0 %', '50 %', '100 % et plus'], ['Mesuré', 'Interpolé']][m];
+    e.hidden = !bornes;
+    e.replaceChildren();
+    if (!bornes) return;
+    const barre = document.createElement('b'), texte = document.createElement('span');
+    barre.style.background = m === 3 ? 'linear-gradient(90deg,#ededed 50%,#ed733d 50%)' : degrade;
+    texte.append(...bornes.map(b => Object.assign(document.createElement('span'), { textContent: b })));
+    e.append(barre, texte);
+  });
+  $('densite').value = etroit.matches || navigator.maxTouchPoints > 0 && innerWidth < 1100 ? '1' : '3';
+  const majPoints = () => {
+    nuage.visible = $('voir-points').checked;
+    for (const p of nuage.children) p.visible = p.userData.k < niveauMax();
+    charger();
+  };
+  $('voir-points').addEventListener('input', () => { majPoints(); demander(); });
+  $('densite').addEventListener('input', () => { majPoints(); demander(); });
+  relier('ex', () => {
+    const avant = monde.scale.y, apres = +$('ex').value, d = controles.target.y * (apres / avant - 1);
+    monde.scale.y = apres; controles.target.y += d; camera.position.y += d;
+    $('ex-valeur').textContent = apres.toLocaleString('fr-CA') + '×';
+  });
+  function plier(oui) {
+    $('panneau').classList.toggle('plie', oui);
+    $('plier').textContent = oui ? 'Ouvrir' : 'Réduire';
+    $('plier').setAttribute('aria-expanded', !oui);
+  }
+  $('plier').onclick = () => plier(!$('panneau').classList.contains('plie'));
+  plier(etroit.matches);
+  etroit.addEventListener('change', () => plier(etroit.matches));
+
+  $('provenance').textContent = `Secteur de ${metres(L)} sur ${metres(H)}. ${meta.points_gardes.toLocaleString('fr-CA')} points au-dessus du sol affichés sur ${meta.points_hors_sol.toLocaleString('fr-CA')} ; le relief vient de tous les points au sol des ${meta.points_source.toLocaleString('fr-CA')} points du levé. ${meta.crs}${meta.crs_declare ? '' : ' (supposé)'}.`;
+
+  dimensionner();
+  const [cible, position] = cadrer(ensemble(), OBLIQUE);
+  controles.target.copy(cible); camera.position.copy(position);
+  fond();
+  majPoints();
+}
+demarrer();

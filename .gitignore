@@ -1,0 +1,6 @@
+*.las
+*.copc
+__pycache__/
+.venv/
+.pytest_cache/
+*.laz
