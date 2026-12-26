@@ -48,7 +48,7 @@ Puis ouvrir http://localhost:8000. La page charge three.js depuis jsDelivr, il f
 - **Les barrières** sont placées là où plusieurs traces GPS montrent un ralentissement pour les passer à pied. L'écart peut atteindre une dizaine de mètres. Les positions sont dans `sources/barrieres.json`.
 - **La carte des droits fonciers** s'ouvre à part, avec le bouton du panneau : c'est l'image `docs/carte-droits-fonciers.png`, et non une couche de la vue 3D. Elle est sans portée légale et plusieurs limites y sont approximatives.
 
-Les tracés sont dans `sources/chemins-osm.json`, avec la requête Overpass qui les a produits, et dans `sources/sentiers-fatbike.json`. Ceux de `sources/sentiers-gps.json` les remplacent ou les complètent. Le Sentier à Jo et le Sentier du belvédère abandonné, des sentiers de marche, sont exclus dans `outils/preparer.py`. Les noms et le découpage suivent le panneau du club affiché sur place. Le tracé « La Crève Yeux » d'OpenStreetMap n'y est pas : « La Crève-yeux » est la petite boucle à côté. Les bouts de chemin absents du panneau sont montrés comme chemins secondaires.
+Les tracés sont dans `sources/chemins-osm.json`, avec la requête Overpass qui les a produits, et dans `sources/sentiers-fatbike.json`. Ceux de `sources/sentiers-gps.json` les remplacent ou les complètent. Le Sentier à Jo et le Sentier du belvédère abandonné, des sentiers de marche, sont exclus dans `outils/preparer.py`. Les noms et le découpage suivent le panneau du club affiché sur place. Le tracé « La Crève Yeux » d'OpenStreetMap n'y est pas : « La Crève-yeux » est la petite boucle à côté, et ce tracé s'appelle « Nouveau sentier » en attendant son nom. Les bouts de chemin absents du panneau sont montrés comme chemins secondaires.
 
 ## Essais
 
