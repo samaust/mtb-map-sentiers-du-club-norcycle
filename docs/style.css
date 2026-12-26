@@ -22,6 +22,7 @@ button:hover,select:hover{background:#28616c}
 .liste{display:grid;gap:2px;margin-bottom:18px}
 .liste h2{padding:6px 0}
 .glace{border-bottom:3px solid #7fdcff}
+.voie{border-bottom:3px solid}.route{border-color:#ffdf80}.secondaire{border-color:#fffbe6;border-width:2px}.autre{border-color:#a08a6c;border-width:1.5px}
 .liste button{display:grid;grid-template-columns:16px minmax(0,1fr) auto;gap:10px;align-items:center;text-align:start;padding:0 10px;background:none}
 .liste button:hover{background:var(--lac2)}
 .liste button[aria-pressed=true]{background:var(--accent);color:#1b0d05}

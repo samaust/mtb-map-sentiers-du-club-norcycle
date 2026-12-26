@@ -254,7 +254,8 @@ def poser_sentiers(source_osm, source_fatbike, crs, emprise, mnt, vide):
             continue
         t = e["tags"]
         route = t["highway"] in ("unclassified", "service")
-        genre = "route" if route else "sentier" if "name" in t else "autre"
+        genre = ("route" if route else "sentier" if "name" in t
+                 else "secondaire" if t["highway"] == "track" else "autre")
         niveau = t.get("mtb:scale:imba")
         cle = (genre, t["name"], niveau) if genre == "sentier" else (genre, None, None)
         g = groupes.setdefault(cle, {"genre": genre, "nom": cle[1], "niveau": niveau and int(niveau), "lignes": []})
