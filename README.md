@@ -1,5 +1,7 @@
 # mtb-map-sentiers-du-club-norcycle
 
+**[Voir la carte en ligne](https://samaust.github.io/mtb-map-sentiers-du-club-norcycle/)**
+
 Carte 3D des sentiers du club Norcycle, à Sept-Îles, dans un navigateur. Le relief et les arbres viennent des données Lidar du gouvernement du Québec, les tracés viennent d'OpenStreetMap.
 
 ## Refaire les données
@@ -20,7 +22,7 @@ Le résultat va dans `docs/donnees`, qui est déjà dans le dépôt : cette éta
 
     python -m http.server -d docs
 
-Puis ouvrir http://localhost:8000. La page charge three.js depuis jsDelivr, il faut donc être en ligne. Le dossier `docs` peut aussi être publié tel quel avec GitHub Pages.
+Puis ouvrir http://localhost:8000. La page charge three.js depuis jsDelivr, il faut donc être en ligne. Le dossier `docs` est publié tel quel avec GitHub Pages.
 
 ## Ce que montre la carte
 
