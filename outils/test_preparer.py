@@ -48,7 +48,7 @@ def donnees(tmp_path):
         "lignes": [[(p["lon"], p["lat"]) for p in pts[1:]]]}]}))
     trace = [[v.transform(x0 + a, y0 + 150) for a in (100, 300)]]
     gps = tmp_path / "gps.json"
-    gps.write_text(json.dumps({"retires": ["Fermé"], "sentiers": [
+    gps.write_text(json.dumps({"retires": ["Fermé"], "chemins": trace, "sentiers": [
         {"nom": "Corrigé", "usage": "vtt", "lignes": trace}, {"nom": "Ajouté", "usage": "vtt", "niveau": 0, "lignes": trace}]}))
     bar = tmp_path / "bar.json"
     bar.write_text(json.dumps({"barrieres": [{"lieu": n, **p} for n, p in zip(("dehors", "dedans"), pts)]}))
@@ -87,7 +87,7 @@ def test_points(donnees):
 def test_sentier(donnees):
     s, _ = donnees
     tous = {g["nom"]: g for g in json.loads((s / "sentiers.json").read_text())}
-    assert {n: g["usage"] for n, g in tous.items()} == {"Essai": "vtt", "Neige": "fatbike", "Roche": "vtt",
+    assert {n: g["usage"] for n, g in tous.items() if n} == {"Essai": "vtt", "Neige": "fatbike", "Roche": "vtt",
                                                          "Corrigé": "vtt", "Ajouté": "vtt"}
     assert tous["Neige"]["longueur"] == pytest.approx(300, abs=2)
     g = tous["Essai"]
@@ -103,6 +103,7 @@ def test_traces_gps(donnees):
     """Un tracé GPS remplace la ligne du même nom sans perdre son niveau, ou ajoute le sentier."""
     s, _ = donnees
     tous = {g["nom"]: g for g in json.loads((s / "sentiers.json").read_text())}
+    assert (tous[None]["genre"], tous[None]["longueur"]) == ("secondaire", 200)
     assert "Fermé" not in tous
     for nom, niveau in ("Corrigé", 1), ("Ajouté", 0):
         g = tous[nom]
