@@ -27,6 +27,7 @@
       <label><input type="checkbox" id="voir-vtt" checked> Vélo de montagne (été)</label>
       <label><input type="checkbox" id="voir-fatbike" checked> <span class="glace">Fatbike (hiver)</span></label>
     </fieldset>
+    <button id="ouvrir-droits" aria-haspopup="dialog">Carte des droits fonciers</button>
     <div id="liste-vtt" class="liste" role="group" aria-labelledby="titre-vtt"><h2 id="titre-vtt">Vélo de montagne</h2></div>
     <div id="liste-fatbike" class="liste" role="group" aria-labelledby="titre-fatbike"><h2 id="titre-fatbike">Fatbike</h2></div>
     <fieldset>
@@ -74,6 +75,26 @@
   <header><h2 id="p-nom"></h2><p id="p-chiffres"></p><button id="p-fermer">Fermer</button></header>
   <svg id="p-svg" role="img" aria-label="Profil d'altitude"></svg>
 </section>
+<dialog id="droits" aria-labelledby="d-titre">
+  <header><h2 id="d-titre">Droits fonciers du secteur</h2>
+    <button id="d-taille" aria-pressed="false">Agrandir</button><button id="d-fermer">Fermer</button></header>
+  <p>Sans portée légale. Plusieurs limites sont approximatives. Consulté le 26 décembre 2026.</p>
+  <div id="d-image" tabindex="0" role="region" aria-label="Carte, à faire défiler"><img src="carte-droits-fonciers.png" width="2720" height="1984" loading="lazy" alt="Carte des baux, terrains privés, titres miniers et aire de captage d'eau potable autour des sentiers Norcycle, avec un agrandissement de la baie Duclos, une légende et la liste des droits numérotés."></div>
+</dialog>
+<script>
+{ // Indépendant de la vue 3D : reste utilisable si WebGL ou three.js manque.
+  const $ = id => document.getElementById(id), d = $('droits');
+  const taille = grand => {
+    d.classList.toggle('grand', grand);
+    $('d-taille').setAttribute('aria-pressed', grand);
+    $('d-taille').textContent = grand ? 'Ajuster' : 'Agrandir';
+  };
+  $('ouvrir-droits').onclick = () => { taille(false); d.showModal(); };
+  $('d-taille').onclick = () => taille(!d.classList.contains('grand'));
+  $('d-fermer').onclick = () => d.close();
+  d.onclick = e => { if (e.target === d) d.close(); };
+}
+</script>
 <script type="module" src="app.js"></script>
 </body>
 </html>
