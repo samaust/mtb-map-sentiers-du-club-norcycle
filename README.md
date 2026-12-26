@@ -43,3 +43,5 @@ Les tracés sont dans `sources/chemins-osm.json`, avec la requête Overpass qui 
 - Lidar : © Gouvernement du Québec, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.fr). Données modifiées : filtrées, allégées et converties.
 - Tracés : © contributeurs OpenStreetMap, [ODbL](https://opendatacommons.org/licenses/odbl/) ; Samuel Austin pour les données GPS du sentier « Le Sommet ».
 - Code : Apache 2.0.
+- Librairie chargée par la page : [three.js](https://threejs.org/) 0.180.0 et ses modules complémentaires, © three.js authors, [MIT](https://github.com/mrdoob/three.js/blob/r180/LICENSE).
+- Polices chargées par la page : [Barlow et Barlow Semi Condensed](https://github.com/jpt/barlow), © The Barlow Project Authors, [SIL OFL 1.1](https://openfontlicense.org/).
