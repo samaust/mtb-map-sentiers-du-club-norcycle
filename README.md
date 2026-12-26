@@ -27,7 +27,7 @@ Puis ouvrir http://localhost:8000. La page charge three.js depuis jsDelivr, il f
 - **Le sol** est une surface au pas de 2 m, ombrée à 1 m, faite des points classés sol (2) et eau (9). Les petits trous sont interpolés, et la couleur « Sol mesuré ou interpolé » montre où. À plus de 25 m d'un point mesuré, la surface est laissée vide, sauf sur l'eau, prolongée à plat.
 - **Les points** sont ceux à plus de 60 cm du sol : arbres, bâtiments, fils. S'il y en a trop, un échantillon au hasard est gardé. Le bruit (classes 7 et 18) est écarté.
 - **Les sentiers** sont posés sur le sol Lidar. Leur tracé OpenStreetMap peut s'écarter de quelques mètres du vrai sentier. Longueur, montée et descente sont calculées sur ce tracé, sans compter les bosses de moins de 2 m.
-- **Le fatbike** a ses propres sentiers, affichés ou cachés séparément. Ils ont été relevés sur la carte d'hiver du club et calés sur les routes et le relief : l'écart peut atteindre 15 m. « Le Sommet », absent d'OpenStreetMap, vient de la même carte.
+- **Le fatbike** a ses propres sentiers, affichés ou cachés séparément. Ils ont été relevés sur la carte d'hiver du club et calés sur les routes et le relief : l'écart peut atteindre 15 m. « Le Sommet », absent d'OpenStreetMap, vient d'une trace GPS, l'été comme l'hiver.
 
 Les tracés sont dans `sources/chemins-osm.json`, avec la requête Overpass qui les a produits, et dans `sources/sentiers-fatbike.json`. Le Sentier à Jo et le Sentier du belvédère abandonné, des sentiers de marche, sont exclus dans `outils/preparer.py`.
 
