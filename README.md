@@ -1,2 +1,42 @@
 # mtb-map-sentiers-du-club-norcycle
-Carte 3D des sentiers du club Norcycle
+
+Carte 3D des sentiers du club Norcycle, à Sept-Îles, dans un navigateur. Le relief et les arbres viennent des données Lidar du gouvernement du Québec, les tracés viennent d'OpenStreetMap.
+
+## Préparer les données
+
+Les tuiles LAZ (1 km sur 1 km) se téléchargent sur la [carte Lidar du ministère](https://lidar-telechargement.portailcartographique.gouv.qc.ca/). Le secteur complet, 3 km sur 2 km, compte six tuiles :
+
+    24_3815574F06_DC  24_3825574F06_DC  24_3835574F06_DC
+    24_3815575F06_DC  24_3825575F06_DC  24_3835575F06_DC
+
+Les placer dans `tuiles-laz`, puis, avec Python 3 :
+
+    pip install -r outils/requirements.txt
+    python outils/preparer.py tuiles-laz/*.laz
+
+Le résultat va dans `docs/donnees`. L'option `--points` règle le nombre maximal de points gardés (6 millions par défaut, 8 octets chacun).
+
+## Voir la carte
+
+    python -m http.server -d docs
+
+Puis ouvrir http://localhost:8000. La page charge three.js depuis jsDelivr, il faut donc être en ligne. Le dossier `docs` peut aussi être publié tel quel avec GitHub Pages.
+
+## Ce que montre la carte
+
+- **Le sol** est une surface au pas de 2 m, ombrée à 1 m, faite des points classés sol (2) et eau (9). Les petits trous sont interpolés, et la couleur « Sol mesuré ou interpolé » montre où. À plus de 25 m d'un point mesuré, la surface est laissée vide.
+- **Les points** sont ceux à plus de 60 cm du sol : arbres, bâtiments, fils. S'il y en a trop, un échantillon au hasard est gardé. Le bruit (classes 7 et 18) est écarté.
+- **Les sentiers** sont posés sur le sol Lidar. Leur tracé OpenStreetMap peut s'écarter de quelques mètres du vrai sentier. Longueur, montée et descente sont calculées sur ce tracé, sans compter les bosses de moins de 2 m.
+
+Les tracés sont dans `sources/chemins-osm.json`, avec la requête Overpass qui les a produits.
+
+## Essais
+
+    pip install pytest
+    cd outils && python -m pytest
+
+## Licences
+
+- Lidar : © Gouvernement du Québec, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.fr). Données modifiées : filtrées, allégées et converties.
+- Tracés : © contributeurs OpenStreetMap, [ODbL](https://opendatacommons.org/licenses/odbl/).
+- Code : Apache 2.0.
