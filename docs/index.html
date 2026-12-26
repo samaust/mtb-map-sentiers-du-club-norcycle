@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="fr" data-version="3048a2aff1">
+<html lang="fr" data-version="0007fbb911">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sentiers Norcycle en 3D</title>
-<script type="application/json" id="versions">{"meta.json": "430bd32f20", "terrain.bin": "aae1fe8931", "ombrage.png": "6b2e0e24b9", "sentiers.json": "c4a9630265", "points": "4e4ccc7b24"}</script>
+<script type="application/json" id="versions">{"meta.json": "430bd32f20", "terrain.bin": "aae1fe8931", "ombrage.png": "6b2e0e24b9", "sentiers.json": "c4a9630265", "barrieres.json": "baf23c4007", "points": "4e4ccc7b24"}</script>
 <script>
 // Le navigateur peut garder une ancienne page : on demande au serveur si elle a changé, et on recharge une seule fois.
 fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.text() : '').then(html => {
@@ -16,7 +16,7 @@ fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.tex
 </script>
 <meta name="claude:search" content="Carte 3D des sentiers de vélo de montagne du club Norcycle à Sept-Îles, sur le relief et le nuage de points Lidar. On tourne, on zoome, on affiche les sentiers de vélo de montagne, de fatbike ou les deux, et on choisit un sentier pour voir son tracé et son profil d'altitude. Relief clair, arbres verts et panneau bleu lac.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600&display=swap">
-<link rel="stylesheet" href="style.css?v=c0af7be3bc">
+<link rel="stylesheet" href="style.css?v=a7be220840">
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
 "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}
@@ -46,6 +46,7 @@ fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.tex
       <label><input type="checkbox" id="voir-route" checked> <span class="voie route">Routes</span></label>
       <label><input type="checkbox" id="voir-secondaire" checked> <span class="voie secondaire">Chemins secondaires</span></label>
       <label><input type="checkbox" id="voir-autre" checked> <span class="voie autre">Autres chemins</span></label>
+      <label><input type="checkbox" id="voir-barrieres" checked> Barrières <i class="barriere" aria-hidden="true"></i></label>
       <label><input type="checkbox" id="voir-noms" checked> Noms des sentiers</label>
       <label><input type="checkbox" id="voir-courbes"> Courbes de niveau (5 m)</label>
     </fieldset>
@@ -70,7 +71,7 @@ fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.tex
     <footer>
       <p id="provenance"></p>
       <p>Lidar : © Gouvernement du Québec, <a href="https://creativecommons.org/licenses/by/4.0/deed.fr">CC BY 4.0</a>, données allégées.
-      Tracés : © <a href="https://www.openstreetmap.org/copyright">contributeurs OpenStreetMap</a>, ODbL ; Samuel Austin pour les données GPS du sentier « Le Sommet ». Ils peuvent s'écarter de quelques mètres du vrai sentier.</p>
+      Tracés : © <a href="https://www.openstreetmap.org/copyright">contributeurs OpenStreetMap</a>, ODbL ; Samuel Austin pour les données GPS du sentier « Le Sommet » et des barrières. Ils peuvent s'écarter de quelques mètres du vrai sentier.</p>
       <p>Sentiers de fatbike, sauf Le Sommet : relevés sur la <a href="https://norcycle.myshopify.com/pages/etat-des-sentiers">carte d'hiver du club</a>, qui donne aussi l'état des sentiers. Écart possible : 15 m.</p>
     </footer>
   </div>
@@ -107,6 +108,6 @@ fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.tex
   d.onclick = e => { if (e.target === d) d.close(); };
 }
 </script>
-<script type="module" src="app.js?v=1e5f9cce26"></script>
+<script type="module" src="app.js?v=0680094287"></script>
 </body>
 </html>

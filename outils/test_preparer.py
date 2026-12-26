@@ -44,8 +44,10 @@ def donnees(tmp_path):
     fat = tmp_path / "fat.json"
     fat.write_text(json.dumps({"sentiers": [{"nom": "Neige", "nom_ete": "Roche", "niveau": 3, "ete": "oui",
         "lignes": [[(p["lon"], p["lat"]) for p in pts[1:]]]}]}))
+    bar = tmp_path / "bar.json"
+    bar.write_text(json.dumps({"barrieres": [{"lieu": n, **p} for n, p in zip(("dehors", "dedans"), pts)]}))
     preparer.main([str(tmp_path / "a.laz"), "--sortie", str(tmp_path / "s"), "--osm", str(osm),
-                   "--fatbike", str(fat), "--points", "50000"])
+                   "--fatbike", str(fat), "--barrieres", str(bar), "--points", "50000"])
     s = tmp_path / "s"
     return s, json.loads((s / "meta.json").read_text())
 
@@ -88,6 +90,13 @@ def test_sentier(donnees):
     assert g["descente"] == 0
     x, y, z = g["lignes"][0][-1]
     assert z == pytest.approx(50 + 40 + 2.5, abs=.3)
+
+
+def test_barrieres(donnees):
+    s, _ = donnees
+    (b,) = json.loads((s / "barrieres.json").read_text())
+    assert b["lieu"] == "dedans"
+    assert b["position"] == pytest.approx([100, 450, 50 + 10 + 2.5], abs=.3)
 
 
 def test_denivele_ignore_le_bruit():

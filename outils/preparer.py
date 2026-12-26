@@ -9,6 +9,7 @@ Produit, à partir des vrais points seulement :
   ombrage.png     R = relief ombré à 1 m, V = eau, B = sol interpolé
   points/*.bin    points au-dessus du sol (arbres, bâtiments), par bloc et niveau de détail
   sentiers.json   chemins OpenStreetMap et sentiers de fatbike posés sur le sol Lidar
+  barrieres.json  barrières posées sur le sol Lidar
 """
 import argparse
 import json
@@ -284,12 +285,27 @@ def poser_sentiers(source_osm, source_fatbike, crs, emprise, mnt, vide):
     return sorted(sortie, key=lambda g: (g["genre"], g["nom"] or ""))
 
 
+def poser_barrieres(source, crs, emprise, mnt, vide):
+    """Place les barrières sur le sol : [x, y, altitude]. Celles hors du secteur sont écartées."""
+    ouest, nord, largeur, hauteur = emprise
+    vers = Transformer.from_crs(4326, crs, always_xy=True)
+    sortie = []
+    for b in json.loads(source.read_text())["barrieres"]:
+        e, n = vers.transform(b["lon"], b["lat"])
+        x, y = e - ouest, nord - n
+        if 0 <= x < largeur and 0 <= y < hauteur and not vide[int(y), int(x)]:
+            z = echantillon(mnt, np.array([x]), np.array([y]))[0]
+            sortie.append({"lieu": b["lieu"], "position": [round(float(v), 2) for v in (x, y, z)]})
+    return sortie
+
+
 def main(args=None):
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("laz", nargs="+", type=Path)
     a.add_argument("--sortie", type=Path, default=Path("docs/donnees"))
     a.add_argument("--osm", type=Path, default=Path(__file__).parent.parent / "sources/chemins-osm.json")
     a.add_argument("--fatbike", type=Path, default=Path(__file__).parent.parent / "sources/sentiers-fatbike.json")
+    a.add_argument("--barrieres", type=Path, default=Path(__file__).parent.parent / "sources/barrieres.json")
     a.add_argument("--points", type=int, default=6_000_000, help="nombre maximal de points gardés")
     a.add_argument("--epsg", type=int, default=2948, help="utilisé si le fichier LAZ ne déclare rien")
     a = a.parse_args(args)
@@ -326,6 +342,8 @@ def main(args=None):
     meta["points_gardes"] = sum(sum(b["n"]) for b in meta["blocs"])
     (a.sortie / "sentiers.json").write_text(json.dumps(
         poser_sentiers(a.osm, a.fatbike, crs, emprise, mnt, vide), ensure_ascii=False, separators=(",", ":")))
+    (a.sortie / "barrieres.json").write_text(json.dumps(
+        poser_barrieres(a.barrieres, crs, emprise, mnt, vide), ensure_ascii=False, separators=(",", ":")))
     (a.sortie / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, separators=(",", ":")))
     poids = sum(f.stat().st_size for f in a.sortie.rglob("*") if f.is_file())
     print(f"{meta['points_gardes']:,} points gardés sur {meta['points_hors_sol']:,} au-dessus du sol, {poids / 1e6:.0f} Mo dans {a.sortie}")

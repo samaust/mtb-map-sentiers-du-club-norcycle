@@ -45,6 +45,7 @@ Puis ouvrir http://localhost:8000. La page charge three.js depuis jsDelivr, il f
 - **Les sentiers** sont posés sur le sol Lidar. Leur tracé OpenStreetMap peut s'écarter de quelques mètres du vrai sentier. Longueur, montée et descente sont calculées sur ce tracé, sans compter les bosses de moins de 2 m.
 - **Les routes et les chemins** viennent aussi d'OpenStreetMap et s'affichent séparément : routes (`unclassified`, `service`), chemins secondaires (`track` sans nom), autres chemins (le reste, sans nom).
 - **Le fatbike** a ses propres sentiers, affichés ou cachés séparément. Ils ont été relevés sur la carte d'hiver du club et calés sur les routes et le relief : l'écart peut atteindre 15 m. « Le Sommet », absent d'OpenStreetMap, vient d'une trace GPS, l'été comme l'hiver.
+- **Les barrières** sont placées là où plusieurs traces GPS montrent un ralentissement pour les passer à pied. L'écart peut atteindre une dizaine de mètres. Les positions sont dans `sources/barrieres.json`.
 - **La carte des droits fonciers** s'ouvre à part, avec le bouton du panneau : c'est l'image `docs/carte-droits-fonciers.png`, et non une couche de la vue 3D. Elle est sans portée légale et plusieurs limites y sont approximatives.
 
 Les tracés sont dans `sources/chemins-osm.json`, avec la requête Overpass qui les a produits, et dans `sources/sentiers-fatbike.json`. Le Sentier à Jo et le Sentier du belvédère abandonné, des sentiers de marche, sont exclus dans `outils/preparer.py`.
@@ -57,8 +58,9 @@ Les tracés sont dans `sources/chemins-osm.json`, avec la requête Overpass qui 
 ## Licences
 
 - Lidar : © Gouvernement du Québec, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.fr). Données modifiées : filtrées, allégées et converties.
-- Tracés : © contributeurs OpenStreetMap, [ODbL](https://opendatacommons.org/licenses/odbl/) ; Samuel Austin pour les données GPS du sentier « Le Sommet ».
+- Tracés : © contributeurs OpenStreetMap, [ODbL](https://opendatacommons.org/licenses/odbl/) ; Samuel Austin pour les données GPS du sentier « Le Sommet » et des barrières.
 - Carte des droits fonciers : MRNF, © Gouvernement du Québec ; rôle d'évaluation 2026 ; Ville de Sept-Îles, règlement 2022-528 et matrice graphique (Géocentralis) ; mêmes tracés que ci-dessus. Consulté le 26 décembre 2026.
 - Code : Apache 2.0.
 - Librairie chargée par la page : [three.js](https://threejs.org/) 0.180.0 et ses modules complémentaires, © three.js authors, [MIT](https://github.com/mrdoob/three.js/blob/r180/LICENSE).
+- Icône des barrières : « barrier » de [Maki](https://github.com/mapbox/maki) 8.2.0, par Mapbox, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/deed.fr) (domaine public). Couleur modifiée.
 - Polices chargées par la page : [Barlow et Barlow Semi Condensed](https://github.com/jpt/barlow), © The Barlow Project Authors, [SIL OFL 1.1](https://openfontlicense.org/).

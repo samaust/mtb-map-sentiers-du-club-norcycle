@@ -28,13 +28,14 @@ async function lire(nom, suivi) {
 }
 
 async function demarrer() {
-  let meta, hauteurs, sentiers, ombrage;
+  let meta, hauteurs, sentiers, barrieres, ombrage;
   try {
     meta = await (await lire('meta.json')).json();
     const total = (meta.largeur / meta.pas + 1) * (meta.hauteur / meta.pas + 1) * 2;
-    [hauteurs, sentiers, ombrage] = await Promise.all([
+    [hauteurs, sentiers, barrieres, ombrage] = await Promise.all([
       lire('terrain.bin', n => dire(`Chargement du relief… ${Math.round(100 * n / total)} %`)).then(b => new Uint16Array(b)),
       lire('sentiers.json').then(r => r.json()),
+      lire('barrieres.json').then(r => r.json()),
       new THREE.TextureLoader().loadAsync(adresse('ombrage.png'))]);
   } catch (e) {
     console.error(e);
@@ -182,6 +183,12 @@ async function demarrer() {
     $('liste-' + s.usage).append(s.bouton);
     reperes.push(s);
   }
+  for (const b of barrieres) {
+    b.ancre = new THREE.Vector3(...versMonde(b.position));
+    b.el = document.createElement('i');
+    b.el.className = 'marque barriere';
+    $('noms').append(b.el);
+  }
   const visible = s => $('voir-' + s.usage).checked;
   reperes.sort((a, b) => b.longueur - a.longueur);
 
@@ -285,6 +292,15 @@ async function demarrer() {
   }
   function placerNoms() {
     const l = rendu.domElement.clientWidth, h = rendu.domElement.clientHeight, pris = [];
+    // les barrières d'abord : les noms leur laissent la place
+    for (const b of barrieres) {
+      v.copy(b.ancre); v.y *= monde.scale.y;
+      const loin = v.distanceTo(camera.position), dir = v.clone().sub(camera.position).normalize();
+      const p = v.clone().project(camera), x = (p.x + 1) / 2 * l, y = (1 - p.y) / 2 * h;
+      const vue = $('voir-barrieres').checked && p.z < 1 && x > 0 && y > 0 && x < l && y < h && !toucher(camera.position, dir, loin - 12);
+      b.el.style.visibility = vue ? 'visible' : 'hidden';
+      if (vue) { pris.push([x - 12, y - 12, x + 12, y + 12]); b.el.style.transform = `translate(${x - 12}px,${y - 12}px)`; }
+    }
     const montrer = $('voir-noms').checked;
     for (const s of choix ? [choix, ...reperes.filter(r => r !== choix)] : reperes) {
       v.copy(s.ancre); v.y *= monde.scale.y;
@@ -451,6 +467,7 @@ async function demarrer() {
   });
   for (const g of ['route', 'secondaire', 'autre']) relier('voir-' + g, () => { traits[g].visible = $('voir-' + g).checked; });
   relier('voir-noms', () => {});
+  relier('voir-barrieres', () => {});
   relier('voir-courbes', () => { uSol.courbes.value = +$('voir-courbes').checked; });
   relier('mode-points', () => { uPoints.mode.value = +$('mode-points').value; });
   relier('mode-sol', () => {
