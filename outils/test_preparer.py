@@ -40,14 +40,20 @@ def donnees(tmp_path):
     pts = [dict(zip(("lon", "lat"), v.transform(x0 + a, y0 + 50))) for a in (-100, 100, 400)]
     osm.write_text(json.dumps({"elements": [{"id": 1, "geometry": pts, "tags":
         {"highway": "path", "name": "Essai", "mtb:scale:imba": "2"}},
-        {"id": 793635172, "geometry": pts, "tags": {"highway": "path", "name": "Sentier à Jo"}}]}))
+        {"id": 793635172, "geometry": pts, "tags": {"highway": "path", "name": "Sentier à Jo"}},
+        *({"id": i, "geometry": pts, "tags": {"highway": "path", "name": n, "mtb:scale:imba": "1"}}
+          for i, n in ((2, "Corrigé"), (3, "Fermé")))]}))
     fat = tmp_path / "fat.json"
     fat.write_text(json.dumps({"sentiers": [{"nom": "Neige", "nom_ete": "Roche", "niveau": 3, "ete": "oui",
         "lignes": [[(p["lon"], p["lat"]) for p in pts[1:]]]}]}))
+    trace = [[v.transform(x0 + a, y0 + 150) for a in (100, 300)]]
+    gps = tmp_path / "gps.json"
+    gps.write_text(json.dumps({"retires": ["Fermé"], "chemins": trace, "sentiers": [
+        {"nom": "Corrigé", "usage": "vtt", "lignes": trace}, {"nom": "Ajouté", "usage": "vtt", "niveau": 3, "lignes": trace}]}))
     bar = tmp_path / "bar.json"
     bar.write_text(json.dumps({"barrieres": [{"lieu": n, **p} for n, p in zip(("dehors", "dedans"), pts)]}))
     preparer.main([str(tmp_path / "a.laz"), "--sortie", str(tmp_path / "s"), "--osm", str(osm),
-                   "--fatbike", str(fat), "--barrieres", str(bar), "--points", "50000"])
+                   "--fatbike", str(fat), "--gps", str(gps), "--barrieres", str(bar), "--points", "50000"])
     s = tmp_path / "s"
     return s, json.loads((s / "meta.json").read_text())
 
@@ -81,7 +87,8 @@ def test_points(donnees):
 def test_sentier(donnees):
     s, _ = donnees
     tous = {g["nom"]: g for g in json.loads((s / "sentiers.json").read_text())}
-    assert {n: g["usage"] for n, g in tous.items()} == {"Essai": "vtt", "Neige": "fatbike", "Roche": "vtt"}
+    assert {n: g["usage"] for n, g in tous.items() if n} == {"Essai": "vtt", "Neige": "fatbike", "Roche": "vtt",
+                                                         "Corrigé": "vtt", "Ajouté": "vtt"}
     assert tous["Neige"]["longueur"] == pytest.approx(300, abs=2)
     g = tous["Essai"]
     assert (g["nom"], g["niveau"], g["genre"]) == ("Essai", 2, "sentier")
@@ -90,6 +97,18 @@ def test_sentier(donnees):
     assert g["descente"] == 0
     x, y, z = g["lignes"][0][-1]
     assert z == pytest.approx(50 + 40 + 2.5, abs=.3)
+
+
+def test_traces_gps(donnees):
+    """Un tracé GPS remplace la ligne du même nom sans perdre son niveau, ou ajoute le sentier."""
+    s, _ = donnees
+    tous = {g["nom"]: g for g in json.loads((s / "sentiers.json").read_text())}
+    assert (tous[None]["genre"], tous[None]["longueur"]) == ("secondaire", 200)
+    assert "Fermé" not in tous
+    for nom, niveau in ("Corrigé", 1), ("Ajouté", 3):
+        g = tous[nom]
+        assert (g["niveau"], g["longueur"]) == (niveau, 200)
+        assert g["lignes"][0][0][:2] == pytest.approx([100, 350], abs=.1)
 
 
 def test_barrieres(donnees):

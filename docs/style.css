@@ -31,7 +31,7 @@ button:hover,select:hover{background:#28616c}
 .liste small{font-size:14px;font-variant-numeric:tabular-nums;color:var(--doux)}
 .liste [aria-pressed=true] small{color:inherit}
 .liste i{width:14px;height:14px;border:2px solid #fff}
-.n0{background:#8a5a2b;border-radius:50%}.n1{background:#2fa84f;border-radius:50%}.n2{background:#2f78e0}.n3{background:#15171a;transform:rotate(45deg) scale(.85)}
+.nx{background:#8a5a2b;border-radius:50%}.n1{background:#2fa84f;border-radius:50%}.n2{background:#2f78e0}.n3{background:#15171a;transform:rotate(45deg) scale(.85)}
 fieldset{border:0;padding:0;margin:0 0 10px}
 legend{font-weight:600;padding:0;margin-bottom:2px}
 fieldset label{display:flex;gap:10px;align-items:center;min-height:38px}

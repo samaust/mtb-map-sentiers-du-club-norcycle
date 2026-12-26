@@ -7,6 +7,7 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 const $ = id => document.getElementById(id);
 const VIDE = 65535;
 const COULEURS = { 1: '#2fa84f', 2: '#2f78e0', 3: '#15171a' };
+const NIVEAUX = { 1: 'Facile', 2: 'Intermédiaire', 3: 'Difficile' };
 const GENRES = { vtt: 'Vélo de montagne', oui: 'Fatbike, suit un sentier d\'été', 'en partie': 'Fatbike, suit en partie des sentiers d\'été', non: 'Fatbike, hiver seulement' };
 const etroit = matchMedia('(max-width:820px)');
 const calme = matchMedia('(prefers-reduced-motion:reduce)');
@@ -175,8 +176,8 @@ async function demarrer() {
     s.bouton = document.createElement('button');
     s.bouton.setAttribute('aria-pressed', false);
     const icone = document.createElement('i'), nom = document.createElement('span'), dist = document.createElement('small');
-    icone.className = 'n' + (s.niveau ?? 0);
-    icone.title = { 1: 'Facile', 2: 'Intermédiaire', 3: 'Difficile' }[s.niveau] ?? '';
+    icone.className = 'n' + (s.niveau ?? 'x');
+    icone.title = NIVEAUX[s.niveau] ?? '';
     nom.textContent = s.nom; dist.textContent = metres(s.longueur);
     s.bouton.append(icone, nom, dist);
     s.bouton.onclick = () => choisir(choix === s ? null : s, true);
@@ -383,7 +384,7 @@ async function demarrer() {
       if (etroit.matches) plier(true);
       const z = s.lignes.flat().map(p => p[2]);
       $('p-nom').textContent = s.nom;
-      $('p-chiffres').textContent = `${GENRES[s.usage === 'vtt' ? 'vtt' : s.ete]} : ${metres(s.longueur)}, montée ${s.montee} m et descente ${s.descente} m dans le sens du tracé, de ${Math.round(Math.min(...z))} à ${Math.round(Math.max(...z))} m d'altitude`;
+      $('p-chiffres').textContent = `${GENRES[s.usage === 'vtt' ? 'vtt' : s.ete]}${s.niveau == null ? '' : `, ${NIVEAUX[s.niveau].toLowerCase()}`} : ${metres(s.longueur)}, montée ${s.montee} m et descente ${s.descente} m dans le sens du tracé, de ${Math.round(Math.min(...z))} à ${Math.round(Math.max(...z))} m d'altitude`;
       dessinerProfil();
     }
     // la vue 3D s'arrête au-dessus du profil
