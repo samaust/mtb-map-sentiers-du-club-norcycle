@@ -1,5 +1,6 @@
-{"source":"Traces GPS de Samuel Austin","methode":"Endroits où les traces montrent un ralentissement ou un arrêt pour passer la barrière à pied, médiane de plusieurs sorties. Écart probable : 5 à 10 m.","barrieres":[
+{"source":"Traces GPS de Samuel Austin ; panneau du club Norcycle pour la barrière du chemin du Lac-des-Rapides","methode":"Endroits où les traces montrent un ralentissement ou un arrêt pour passer la barrière à pied, médiane de plusieurs sorties. Écart probable : 5 à 10 m. La barrière du chemin du Lac-des-Rapides est placée d'après le panneau du club : écart probable de 15 à 20 m.","barrieres":[
 {"lieu":"Jonction du Crochet, du Ricochet et de La Promenade 1C","lon":-66.399386,"lat":50.303021},
 {"lieu":"La Promenade, au nord-est du bout de La Cachée","lon":-66.394585,"lat":50.301492},
-{"lieu":"La Promenade, au nord-est de la jonction avec La Promenade 1C","lon":-66.39398,"lat":50.302192}
+{"lieu":"La Promenade, au nord-est de la jonction avec La Promenade 1C","lon":-66.39398,"lat":50.302192},
+{"lieu":"Chemin du Lac-des-Rapides, au nord du départ des Racines","lon":-66.409291,"lat":50.30177}
 ]}
