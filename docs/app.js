@@ -136,8 +136,8 @@ async function demarrer() {
      Dessinés après le sol et avant les points : ils marquent le stencil, et les points
      ne se dessinent pas par-dessus. Un sentier reste donc visible sous les arbres,
      mais une colline le cache. */
-  const reperes = [], traits = { vtt: new THREE.Group(), fatbike: new THREE.Group(), chemin: new THREE.Group() };
-  monde.add(traits.vtt, traits.fatbike, traits.chemin);
+  const reperes = [], traits = { vtt: new THREE.Group(), fatbike: new THREE.Group(), route: new THREE.Group(), secondaire: new THREE.Group(), autre: new THREE.Group() };
+  monde.add(...Object.values(traits));
   const marque = { stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp };
   const versMonde = ([x, y, z], monte = 1.2) => [x - L / 2, z - meta.alt_min + monte, y - H / 2];
   for (const s of sentiers) {
@@ -149,7 +149,10 @@ async function demarrer() {
       return t;
     };
     if (s.genre !== 'sentier') {
-      traits.chemin.add(trait(s.genre === 'route' ? '#6b6f70' : '#a08a6c', s.genre === 'route' ? 3 : 1.5, 1));
+      // mêmes couleurs que la carte des droits fonciers ; les bordures passent sous tous les tracés, pour des croisements nets
+      const [couleur, largeur, ordre] = { route: ['#ffdf80', 4.5, 1.6], secondaire: ['#fffbe6', 2.5, 1.4], autre: ['#a08a6c', 1.5, 1] }[s.genre];
+      if (s.genre !== 'autre') traits[s.genre].add(trait('#3a3a34', largeur + 2, 1.2));
+      traits[s.genre].add(trait(couleur, largeur, ordre));
       continue;
     }
     // le fatbike a une bordure bleu glace plus large, dessinée sous les sentiers d'été
@@ -442,7 +445,7 @@ async function demarrer() {
     $('liste-' + u).hidden = !$('voir-' + u).checked;
     if (choix && !visible(choix)) choisir(null);
   });
-  relier('voir-chemins', () => { traits.chemin.visible = $('voir-chemins').checked; });
+  for (const g of ['route', 'secondaire', 'autre']) relier('voir-' + g, () => { traits[g].visible = $('voir-' + g).checked; });
   relier('voir-noms', () => {});
   relier('voir-courbes', () => { uSol.courbes.value = +$('voir-courbes').checked; });
   relier('mode-points', () => { uPoints.mode.value = +$('mode-points').value; });
