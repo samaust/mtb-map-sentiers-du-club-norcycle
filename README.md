@@ -8,8 +8,16 @@ Carte 3D des sentiers du club Norcycle, à Sept-Îles, dans un navigateur. Le re
 
 Les tuiles LAZ (1 km sur 1 km) se téléchargent dans la version [lidar-v1](https://github.com/samaust/mtb-map-sentiers-du-club-norcycle/releases/tag/lidar-v1) du dépôt, ou à la source, sur la [carte Lidar du ministère](https://lidar-telechargement.portailcartographique.gouv.qc.ca/). Le secteur complet, 3 km sur 2 km, compte six tuiles :
 
-    24_3815574F06_DC  24_3825574F06_DC  24_3835574F06_DC
-    24_3815575F06_DC  24_3825575F06_DC  24_3835575F06_DC
+| Tuile | Dates du relevé |
+| --- | --- |
+| 24_3815574F06_DC | 3 et 13 juillet 2024 |
+| 24_3825574F06_DC | 3 et 13 juillet 2024 |
+| 24_3835574F06_DC | 3 et 13 juillet 2024 |
+| 24_3815575F06_DC | 13 juillet 2024 |
+| 24_3825575F06_DC | 13 juillet 2024 |
+| 24_3835575F06_DC | 13 juillet 2024 |
+
+Ces dates viennent de l'heure GPS des points. L'en-tête des fichiers donne une autre date, le 14 janvier 2025 : c'est celle de leur création.
 
 Les placer dans `tuiles-laz`, puis, avec Python 3 :
 
