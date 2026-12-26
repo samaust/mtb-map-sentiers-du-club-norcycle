@@ -38,8 +38,13 @@ def donnees(tmp_path):
     v = Transformer.from_crs(2948, 4326, always_xy=True)
     pts = [dict(zip(("lon", "lat"), v.transform(x0 + a, y0 + 50))) for a in (-100, 100, 400)]
     osm.write_text(json.dumps({"elements": [{"id": 1, "geometry": pts, "tags":
-        {"highway": "path", "name": "Essai", "mtb:scale:imba": "2"}}]}))
-    preparer.main([str(tmp_path / "a.laz"), "--sortie", str(tmp_path / "s"), "--osm", str(osm), "--points", "50000"])
+        {"highway": "path", "name": "Essai", "mtb:scale:imba": "2"}},
+        {"id": 793635172, "geometry": pts, "tags": {"highway": "path", "name": "Sentier à Jo"}}]}))
+    fat = tmp_path / "fat.json"
+    fat.write_text(json.dumps({"sentiers": [{"nom": "Neige", "nom_ete": "Roche", "niveau": 3, "ete": "oui",
+        "lignes": [[(p["lon"], p["lat"]) for p in pts[1:]]]}]}))
+    preparer.main([str(tmp_path / "a.laz"), "--sortie", str(tmp_path / "s"), "--osm", str(osm),
+                   "--fatbike", str(fat), "--points", "50000"])
     s = tmp_path / "s"
     return s, json.loads((s / "meta.json").read_text())
 
@@ -72,7 +77,10 @@ def test_points(donnees):
 
 def test_sentier(donnees):
     s, _ = donnees
-    (g,) = json.loads((s / "sentiers.json").read_text())
+    tous = {g["nom"]: g for g in json.loads((s / "sentiers.json").read_text())}
+    assert {n: g["usage"] for n, g in tous.items()} == {"Essai": "vtt", "Neige": "fatbike", "Roche": "vtt"}
+    assert tous["Neige"]["longueur"] == pytest.approx(300, abs=2)
+    g = tous["Essai"]
     assert (g["nom"], g["niveau"], g["genre"]) == ("Essai", 2, "sentier")
     assert g["longueur"] == pytest.approx(400, abs=5)     # découpé au bord ouest
     assert g["montee"] == pytest.approx(40, abs=1)

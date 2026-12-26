@@ -7,6 +7,7 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 const $ = id => document.getElementById(id);
 const VIDE = 65535;
 const COULEURS = { 1: '#2fa84f', 2: '#2f78e0', 3: '#15171a' };
+const GENRES = { vtt: 'Vélo de montagne', oui: 'Fatbike, suit un sentier d\'été', 'en partie': 'Fatbike, suit en partie des sentiers d\'été', non: 'Fatbike, hiver seulement' };
 const etroit = matchMedia('(max-width:820px)');
 const calme = matchMedia('(prefers-reduced-motion:reduce)');
 const metres = v => v >= 1000 ? (v / 1000).toLocaleString('fr-CA', { maximumFractionDigits: 1 }) + ' km' : Math.round(v) + ' m';
@@ -135,8 +136,8 @@ async function demarrer() {
      Dessinés après le sol et avant les points : ils marquent le stencil, et les points
      ne se dessinent pas par-dessus. Un sentier reste donc visible sous les arbres,
      mais une colline le cache. */
-  const reperes = [], traits = { sentier: new THREE.Group(), chemin: new THREE.Group() };
-  monde.add(traits.sentier, traits.chemin);
+  const reperes = [], traits = { vtt: new THREE.Group(), fatbike: new THREE.Group(), chemin: new THREE.Group() };
+  monde.add(traits.vtt, traits.fatbike, traits.chemin);
   const marque = { stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp };
   const versMonde = ([x, y, z], monte = 1.2) => [x - L / 2, z - meta.alt_min + monte, y - H / 2];
   for (const s of sentiers) {
@@ -151,10 +152,13 @@ async function demarrer() {
       traits.chemin.add(trait(s.genre === 'route' ? '#6b6f70' : '#a08a6c', s.genre === 'route' ? 3 : 1.5, 1));
       continue;
     }
-    s.bord = trait('#ffffff', 6, 2);
-    s.trait = trait(COULEURS[s.niveau] ?? '#8a5a2b', 3.5, 3);
+    // le fatbike a une bordure bleu glace plus large, dessinée sous les sentiers d'été
+    const hiver = s.usage === 'fatbike';
+    s.style = hiver ? ['#7fdcff', 9] : ['#ffffff', 6];
+    s.bord = trait(...s.style, hiver ? 2 : 4);
+    s.trait = trait(COULEURS[s.niveau] ?? '#8a5a2b', 3.5, hiver ? 3 : 5);
     s.trait.userData = s;
-    traits.sentier.add(s.bord, s.trait);
+    traits[s.usage].add(s.bord, s.trait);
     const l = s.lignes[0];
     s.ancre = new THREE.Vector3(...versMonde(l[l.length >> 1], 3));
     s.nomEl = document.createElement('span');
@@ -168,9 +172,10 @@ async function demarrer() {
     nom.textContent = s.nom; dist.textContent = metres(s.longueur);
     s.bouton.append(icone, nom, dist);
     s.bouton.onclick = () => choisir(choix === s ? null : s, true);
-    $('liste').append(s.bouton);
+    $('liste-' + s.usage).append(s.bouton);
     reperes.push(s);
   }
+  const visible = s => $('voir-' + s.usage).checked;
   reperes.sort((a, b) => b.longueur - a.longueur);
 
   /* ---------- points ---------- */
@@ -190,7 +195,6 @@ async function demarrer() {
       }`,
     fragmentShader: `varying vec3 c; void main(){ vec2 q=gl_PointCoord-.5; if(dot(q,q)>.25) discard; gl_FragColor=vec4(c*(1.1-.5*gl_PointCoord.y),1.); }` });
   const nuage = new THREE.Group();
-  nuage.renderOrder = 4;
   monde.add(nuage);
   const attente = meta.blocs.flatMap(b => b.n.map((n, k) => ({ b, n, k }))).filter(t => t.n);
   let enCours = 0, affiches = 0, echecs = 0;
@@ -223,7 +227,7 @@ async function demarrer() {
     const p = new THREE.Points(g, matPoints);
     p.position.set(b.x - L / 2, 0, b.y - H / 2);
     p.scale.setScalar(.01);
-    p.renderOrder = 4;
+    p.renderOrder = 6;
     p.userData.k = k;
     p.visible = k < niveauMax();
     nuage.add(p);
@@ -274,14 +278,14 @@ async function demarrer() {
   }
   function placerNoms() {
     const l = rendu.domElement.clientWidth, h = rendu.domElement.clientHeight, pris = [];
-    const montrer = $('voir-noms').checked && $('voir-sentiers').checked;
+    const montrer = $('voir-noms').checked;
     for (const s of choix ? [choix, ...reperes.filter(r => r !== choix)] : reperes) {
       v.copy(s.ancre); v.y *= monde.scale.y;
       const loin = v.distanceTo(camera.position), dir = v.clone().sub(camera.position).normalize();
       const p = v.clone().project(camera);
       const w = s.nomEl.offsetWidth || 90, x = (p.x + 1) / 2 * l - w / 2, y = (1 - p.y) / 2 * h - 34;
       const boite = [x - 4, y - 4, x + w + 4, y + 26];
-      const libre = montrer && p.z < 1 && x > 0 && y > 60 && x + w < l && y + 24 < h
+      const libre = montrer && visible(s) && p.z < 1 && x > 0 && y > 60 && x + w < l && y + 24 < h
         && !pris.some(b => boite[0] < b[2] && boite[2] > b[0] && boite[1] < b[3] && boite[3] > b[1])
         && !toucher(camera.position, dir, loin - 12);
       s.nomEl.style.visibility = libre ? 'visible' : 'hidden';
@@ -332,7 +336,7 @@ async function demarrer() {
     return b;
   };
   const OBLIQUE = new THREE.Vector3(0, .75, 1), DESSUS = new THREE.Vector3(0, 1, .001);
-  const ensemble = () => reperes.length ? boiteDe(reperes)
+  const ensemble = () => reperes.some(visible) ? boiteDe(reperes.filter(visible))
     : new THREE.Box3(new THREE.Vector3(-L / 2, 0, -H / 2), new THREE.Vector3(L / 2, amplitude[1], H / 2));
   $('vue-ensemble').onclick = () => aller(...cadrer(ensemble(), OBLIQUE));
   $('vue-dessus').onclick = () => aller(...cadrer(choix ? boiteDe([choix]) : ensemble(), DESSUS));
@@ -344,10 +348,10 @@ async function demarrer() {
   /* ---------- sentier choisi et profil ---------- */
   let choix = null;
   const curseur = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({ color: '#ff7a3c', depthTest: false }));
-  curseur.renderOrder = 5; curseur.visible = false;
+  curseur.renderOrder = 7; curseur.visible = false;
   scene.add(curseur);
   function choisir(s, voler) {
-    if (choix) { choix.bord.material.color.set('#ffffff'); choix.bord.material.linewidth = 6; choix.bouton.setAttribute('aria-pressed', false); choix.nomEl.className = ''; }
+    if (choix) { choix.bord.material.color.set(choix.style[0]); choix.bord.material.linewidth = choix.style[1]; choix.bouton.setAttribute('aria-pressed', false); choix.nomEl.className = ''; }
     choix = s; curseur.visible = false;
     $('profil').hidden = !s;
     if (s) {
@@ -356,7 +360,7 @@ async function demarrer() {
       if (etroit.matches) plier(true);
       const z = s.lignes.flat().map(p => p[2]);
       $('p-nom').textContent = s.nom;
-      $('p-chiffres').textContent = `${metres(s.longueur)}, montée ${s.montee} m et descente ${s.descente} m dans le sens du tracé, de ${Math.round(Math.min(...z))} à ${Math.round(Math.max(...z))} m d'altitude`;
+      $('p-chiffres').textContent = `${GENRES[s.usage === 'vtt' ? 'vtt' : s.ete]} : ${metres(s.longueur)}, montée ${s.montee} m et descente ${s.descente} m dans le sens du tracé, de ${Math.round(Math.min(...z))} à ${Math.round(Math.max(...z))} m d'altitude`;
       dessinerProfil();
     }
     // la vue 3D s'arrête au-dessus du profil
@@ -424,16 +428,20 @@ async function demarrer() {
     $('altitude').textContent = p ? `Sol à ${(p.y / monde.scale.y + meta.alt_min).toFixed(1).replace('.', ',')} m d'altitude` : '';
   });
   rendu.domElement.addEventListener('click', e => {
-    if (!depart || Math.hypot(e.clientX - depart[0], e.clientY - depart[1]) > 5 || !$('voir-sentiers').checked) return;
+    if (!depart || Math.hypot(e.clientX - depart[0], e.clientY - depart[1]) > 5) return;
     const p = viser(e);
-    const [t] = rayon.intersectObjects(reperes.map(s => s.trait), false);
+    const [t] = rayon.intersectObjects(reperes.filter(visible).map(s => s.trait), false);
     // un sentier caché derrière une colline ne se choisit pas
     if (t && !(p && t.distance > p.distanceTo(camera.position) + 25)) choisir(t.object.userData, false);
   });
 
   /* ---------- réglages ---------- */
   const relier = (id, f) => { $(id).addEventListener('input', () => { f(); demander(); }); f(); };
-  relier('voir-sentiers', () => { traits.sentier.visible = $('voir-sentiers').checked; });
+  for (const u of ['vtt', 'fatbike']) relier('voir-' + u, () => {
+    traits[u].visible = $('voir-' + u).checked;
+    $('liste-' + u).hidden = !$('voir-' + u).checked;
+    if (choix && !visible(choix)) choisir(null);
+  });
   relier('voir-chemins', () => { traits.chemin.visible = $('voir-chemins').checked; });
   relier('voir-noms', () => {});
   relier('voir-courbes', () => { uSol.courbes.value = +$('voir-courbes').checked; });

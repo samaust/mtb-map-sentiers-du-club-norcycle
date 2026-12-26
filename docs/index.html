@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sentiers Norcycle en 3D</title>
-<meta name="claude:search" content="Carte 3D des sentiers de vélo de montagne du club Norcycle à Sept-Îles, sur le relief et le nuage de points Lidar. On tourne, on zoome, on choisit un sentier pour voir son tracé et son profil d'altitude. Relief clair, arbres verts et panneau bleu lac.">
+<meta name="claude:search" content="Carte 3D des sentiers de vélo de montagne du club Norcycle à Sept-Îles, sur le relief et le nuage de points Lidar. On tourne, on zoome, on affiche les sentiers de vélo de montagne, de fatbike ou les deux, et on choisit un sentier pour voir son tracé et son profil d'altitude. Relief clair, arbres verts et panneau bleu lac.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600&display=swap">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">
@@ -22,11 +22,16 @@
   </header>
   <div id="contenu">
     <p id="etat" role="status">Chargement du relief…</p>
-    <div id="liste" role="group" aria-label="Sentiers"></div>
+    <fieldset id="usages">
+      <legend>Sentiers à afficher</legend>
+      <label><input type="checkbox" id="voir-vtt" checked> Vélo de montagne (été)</label>
+      <label><input type="checkbox" id="voir-fatbike" checked> <span class="glace">Fatbike (hiver)</span></label>
+    </fieldset>
+    <div id="liste-vtt" class="liste" role="group" aria-labelledby="titre-vtt"><h2 id="titre-vtt">Vélo de montagne</h2></div>
+    <div id="liste-fatbike" class="liste" role="group" aria-labelledby="titre-fatbike"><h2 id="titre-fatbike">Fatbike</h2></div>
     <fieldset>
       <legend>Afficher</legend>
       <label><input type="checkbox" id="voir-points" checked> Arbres et autres points Lidar</label>
-      <label><input type="checkbox" id="voir-sentiers" checked> Sentiers</label>
       <label><input type="checkbox" id="voir-chemins" checked> Routes et autres chemins</label>
       <label><input type="checkbox" id="voir-noms" checked> Noms des sentiers</label>
       <label><input type="checkbox" id="voir-courbes"> Courbes de niveau (5 m)</label>
@@ -53,6 +58,7 @@
       <p id="provenance"></p>
       <p>Lidar : © Gouvernement du Québec, <a href="https://creativecommons.org/licenses/by/4.0/deed.fr">CC BY 4.0</a>, données allégées.
       Tracés : © <a href="https://www.openstreetmap.org/copyright">contributeurs OpenStreetMap</a>, ODbL. Ils peuvent s'écarter de quelques mètres du vrai sentier.</p>
+      <p>Fatbike et Le Sommet : relevés sur la <a href="https://norcycle.myshopify.com/pages/etat-des-sentiers">carte d'hiver du club</a>, qui donne aussi l'état des sentiers. Écart possible : 15 m.</p>
     </footer>
   </div>
 </aside>

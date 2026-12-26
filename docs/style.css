@@ -19,13 +19,15 @@ h1{font:600 32px/1.05 "Barlow Semi Condensed",Barlow,sans-serif;margin:0}
 button,select{font:inherit;color:inherit;background:var(--lac2);border:0;border-radius:4px;min-height:44px;padding:0 14px;cursor:pointer}
 button:hover,select:hover{background:#28616c}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
-#liste{display:grid;gap:2px;margin-bottom:18px}
-#liste button{display:grid;grid-template-columns:16px minmax(0,1fr) auto;gap:10px;align-items:center;text-align:start;padding:0 10px;background:none}
-#liste button:hover{background:var(--lac2)}
-#liste button[aria-pressed=true]{background:var(--accent);color:#1b0d05}
-#liste small{font-size:14px;font-variant-numeric:tabular-nums;color:var(--doux)}
-#liste [aria-pressed=true] small{color:inherit}
-#liste i{width:14px;height:14px;border:2px solid #fff}
+.liste{display:grid;gap:2px;margin-bottom:18px}
+.liste h2{padding:6px 0}
+.glace{border-bottom:3px solid #7fdcff}
+.liste button{display:grid;grid-template-columns:16px minmax(0,1fr) auto;gap:10px;align-items:center;text-align:start;padding:0 10px;background:none}
+.liste button:hover{background:var(--lac2)}
+.liste button[aria-pressed=true]{background:var(--accent);color:#1b0d05}
+.liste small{font-size:14px;font-variant-numeric:tabular-nums;color:var(--doux)}
+.liste [aria-pressed=true] small{color:inherit}
+.liste i{width:14px;height:14px;border:2px solid #fff}
 .n0{background:#8a5a2b;border-radius:50%}.n1{background:#2fa84f;border-radius:50%}.n2{background:#2f78e0}.n3{background:#15171a;transform:rotate(45deg) scale(.85)}
 fieldset{border:0;padding:0;margin:0 0 10px}
 legend{font-weight:600;padding:0;margin-bottom:2px}

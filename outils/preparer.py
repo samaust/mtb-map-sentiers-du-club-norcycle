@@ -8,7 +8,7 @@ Produit, à partir des vrais points seulement :
   terrain.bin     altitudes du sol (uint16, cm au-dessus de alt_min), 65535 = pas de mesure
   ombrage.png     R = relief ombré à 1 m, V = eau, B = sol interpolé
   points/*.bin    points au-dessus du sol (arbres, bâtiments), par bloc et niveau de détail
-  sentiers.json   chemins OpenStreetMap posés sur le sol Lidar
+  sentiers.json   chemins OpenStreetMap et sentiers de fatbike posés sur le sol Lidar
 """
 import argparse
 import json
@@ -24,6 +24,7 @@ from scipy import ndimage
 BRUIT = (7, 18)
 SOL, BATIMENT, EAU = 2, 6, 9
 VIDE = 65535
+EXCLUS = {793635172}   # Sentier à Jo : sentier de marche
 BLOC = 500          # côté d'un bloc, en mètres (au plus 510, pour les index à 16 bits de la page)
 PAS = 2             # pas du maillage du terrain, en mètres
 HAUT_MIN = 0.6      # plus bas, la surface du sol montre déjà le point
@@ -228,38 +229,54 @@ def rabouter(lignes, tolerance=1.0):
     return sorted(lignes, key=len, reverse=True)
 
 
-def poser_sentiers(source, crs, emprise, mnt, vide):
-    """Projette les chemins OSM, les découpe à l'emprise et les pose sur le sol."""
+def poser_sentiers(source_osm, source_fatbike, crs, emprise, mnt, vide):
+    """Projette les chemins, les découpe à l'emprise et les pose sur le sol."""
     ouest, nord, largeur, hauteur = emprise
     vers = Transformer.from_crs(4326, crs, always_xy=True)
-    groupes = {}
-    for e in json.loads(source.read_text())["elements"]:
-        t = e["tags"]
-        x, y = vers.transform([p["lon"] for p in e["geometry"]], [p["lat"] for p in e["geometry"]])
+
+    def poser(lonlat):
+        """Renvoie les morceaux [x, y, altitude] d'une ligne qui sont dans l'emprise."""
+        x, y = vers.transform(*zip(*lonlat))
         x, y = np.array(x) - ouest, nord - np.array(y)
         cumul = np.concatenate([[0], np.cumsum(np.hypot(np.diff(x), np.diff(y)))])
         s = np.unique(np.concatenate([cumul, np.arange(0, cumul[-1], 4)]))
         x, y = np.interp(s, cumul, x), np.interp(s, cumul, y)
         dedans = (x >= 0) & (x < largeur) & (y >= 0) & (y < hauteur)
         dedans[dedans] = ~vide[y[dedans].astype(int), x[dedans].astype(int)]
+        suites = np.split(np.arange(len(s)), np.flatnonzero(np.diff(dedans.astype(int))) + 1)
+        return [np.round(np.stack([x[i], y[i], echantillon(mnt, x[i], y[i])], 1), 2).tolist()
+                for i in suites if len(i) > 1 and dedans[i[0]]]
+
+    groupes = {}
+    for e in json.loads(source_osm.read_text())["elements"]:
+        if e["id"] in EXCLUS:
+            continue
+        t = e["tags"]
         route = t["highway"] in ("unclassified", "service")
         genre = "route" if route else "sentier" if "name" in t else "autre"
         niveau = t.get("mtb:scale:imba")
         cle = (genre, t["name"], niveau) if genre == "sentier" else (genre, None, None)
-        g = groupes.setdefault(cle, {"genre": genre, "nom": cle[1], "niveau": niveau and int(niveau),
-                                     "lien": t.get("website"), "longueur": 0, "lignes": []})
-        suites = np.split(np.arange(len(s)), np.flatnonzero(np.diff(dedans.astype(int))) + 1)
-        for i in suites:
-            if len(i) < 2 or not dedans[i[0]]:
-                continue
-            z = echantillon(mnt, x[i], y[i])
-            g["longueur"] += float(s[i[-1]] - s[i[0]])
-            g["lignes"].append(np.round(np.stack([x[i], y[i], z], 1), 2).tolist())
-    sortie = [g for g in groupes.values() if g["lignes"]]
+        g = groupes.setdefault(cle, {"genre": genre, "nom": cle[1], "niveau": niveau and int(niveau), "lignes": []})
+        if genre == "sentier":
+            g["usage"] = "vtt"
+        g["lignes"] += poser([(p["lon"], p["lat"]) for p in e["geometry"]])
+    sortie = list(groupes.values())
     for g in sortie:
         if g["genre"] == "sentier":
             g["lignes"] = rabouter(g["lignes"])
-        g["longueur"] = round(g["longueur"])
+
+    if source_fatbike:
+        for e in json.loads(source_fatbike.read_text())["sentiers"]:
+            g = {"genre": "sentier", "nom": e["nom"], "niveau": e["niveau"], "usage": "fatbike", "ete": e["ete"],
+                 "lignes": [m for l in e["lignes"] for m in poser(l)]}
+            sortie.append(g)
+            if "nom_ete" in e:      # sentier d'été absent d'OpenStreetMap
+                sortie.append({**g, "nom": e["nom_ete"], "usage": "vtt"})
+
+    sortie = [g for g in sortie if g["lignes"]]
+    for g in sortie:
+        longueurs = [np.hypot(*np.diff(np.array(l)[:, :2], axis=0).T).sum() for l in g["lignes"]]
+        g["longueur"] = round(float(sum(longueurs)))
         g["montee"] = round(sum(denivele([p[2] for p in l]) for l in g["lignes"]))
         g["descente"] = round(sum(denivele([p[2] for p in l[::-1]]) for l in g["lignes"]))
     return sorted(sortie, key=lambda g: (g["genre"], g["nom"] or ""))
@@ -270,6 +287,7 @@ def main(args=None):
     a.add_argument("laz", nargs="+", type=Path)
     a.add_argument("--sortie", type=Path, default=Path("docs/donnees"))
     a.add_argument("--osm", type=Path, default=Path(__file__).parent.parent / "sources/chemins-osm.json")
+    a.add_argument("--fatbike", type=Path, default=Path(__file__).parent.parent / "sources/sentiers-fatbike.json")
     a.add_argument("--points", type=int, default=6_000_000, help="nombre maximal de points gardés")
     a.add_argument("--epsg", type=int, default=2948, help="utilisé si le fichier LAZ ne déclare rien")
     a = a.parse_args(args)
@@ -305,7 +323,7 @@ def main(args=None):
     meta["blocs"], meta["points_hors_sol"] = ecrire_points(lire, mnt, meta, points, a.points)
     meta["points_gardes"] = sum(sum(b["n"]) for b in meta["blocs"])
     (a.sortie / "sentiers.json").write_text(json.dumps(
-        poser_sentiers(a.osm, crs, emprise, mnt, vide), ensure_ascii=False, separators=(",", ":")))
+        poser_sentiers(a.osm, a.fatbike, crs, emprise, mnt, vide), ensure_ascii=False, separators=(",", ":")))
     (a.sortie / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, separators=(",", ":")))
     poids = sum(f.stat().st_size for f in a.sortie.rglob("*") if f.is_file())
     print(f"{meta['points_gardes']:,} points gardés sur {meta['points_hors_sol']:,} au-dessus du sol, {poids / 1e6:.0f} Mo dans {a.sortie}")
