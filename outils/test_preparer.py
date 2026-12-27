@@ -4,6 +4,7 @@ import json
 import laspy
 import numpy as np
 import pytest
+from PIL import Image
 from pyproj import CRS
 
 import preparer
@@ -57,8 +58,10 @@ def donnees(tmp_path):
     sens.write_text(json.dumps({"sentiers": [{"nom": "Ajouté", "usage": "vtt", "sens": "sud-ouest"}]}))
     bar = tmp_path / "bar.json"
     bar.write_text(json.dumps({"barrieres": [{"lieu": n, **p} for n, p in zip(("dehors", "dedans"), pts)]}))
+    axes = tmp_path / "axes.json"
+    axes.write_text(json.dumps({"axes": [{"largeur": 4, "ligne": [[x0 + 100, y0 + 200], [x0 + 300, y0 + 200]]}]}))
     preparer.main([str(tmp_path / "a.laz"), "--sortie", str(tmp_path / "s"), "--osm", str(osm),
-                   "--fatbike", str(fat), "--gps", str(gps), "--sens", str(sens), "--barrieres", str(bar), "--points", "50000"])
+                   "--fatbike", str(fat), "--gps", str(gps), "--sens", str(sens), "--barrieres", str(bar), "--axes", str(axes), "--points", "50000"])
     s = tmp_path / "s"
     return s, json.loads((s / "meta.json").read_text())
 
@@ -91,7 +94,7 @@ def test_points(donnees):
 
 
 def test_classes(donnees):
-    """Sentiers, routes, pistes de ski et bâtiments sont tous dans le premier niveau de détail, malgré l'échantillon."""
+    """Les bâtiments sont tous dans le premier niveau de détail ; sentiers, routes et pistes de ski sont dans la surface."""
     s, m = donnees
     assert m["classes"]["64"] == m["classes"]["11"] == m["classes"]["65"] == m["classes"]["6"] == 100
     vus = {}
@@ -99,8 +102,29 @@ def test_classes(donnees):
         for k, n in enumerate(b["n"]):
             for c in (s / "points" / f"{b['id']}-{k}.bin").read_bytes()[n * 8:]:
                 vus[k, c] = vus.get((k, c), 0) + 1
-    assert {c: vus[0, c] for c in (6, 11, 64, 65)} == {6: 100, 11: 100, 64: 100, 65: 100}
-    assert {c for _, c in vus} == {5, 6, 11, 64, 65}
+    assert vus[0, 6] == 100
+    assert {c for _, c in vus} == {5, 6}
+
+
+def test_surface(donnees):
+    """La surface porte l'eau, les voies et l'intensité ; le sentier vient de son axe et de sa largeur."""
+    s, _ = donnees
+    n, o, i = (np.asarray(Image.open(s / f"{f}.png")) for f in ("nature", "ombrage", "intensite"))
+    assert n.shape == o.shape == (500, 500, 3) and i.shape == (250, 250)
+    # axe à 200 m au nord du bord sud, de 100 à 300 m, large de 4 m
+    assert (n[298:302, 105:295, 0] > 128).all() and (n[[296, 303], 105:295, 0] < 128).all()
+    assert (n[:, 310:, 0] < 128).all()
+    assert (o[..., 1] < 128).all()                   # pas d'eau
+
+
+def test_bord():
+    m = np.zeros((40, 40), bool)
+    m[10:30, 10:30] = True
+    d = preparer.coder(preparer.bord(m))
+    assert (d > 128)[m].all() and not (d > 128)[~m].any()
+    assert (preparer.coder(preparer.bord(np.zeros_like(m))) == 0).all()
+    vue = m & (np.indices(m.shape).sum(0) % 3 == 0)  # quelques cellules touchées seulement
+    assert preparer.bande(vue)[13:27, 13:27].all() and not preparer.bande(vue)[:8].any()
 
 
 def test_sentier(donnees):
@@ -162,8 +186,8 @@ def test_grand_trou_sur_l_eau():
     for classe, attendu in ((9, 0), (2, 1)):
         g = np.hypot(x - 100, y - 100) > 50
         n = int(g.sum())
-        lire = lambda: [(x[g], y[g], np.full(n, 77.), np.full(n, classe), None)]
-        mnt, _, vide, eau, _ = preparer.faire_terrain(lire, 200, 200)
+        lire = lambda: [(x[g], y[g], np.full(n, 77.), np.full(n, classe), np.full(n, 100.))]
+        mnt, _, vide, eau, *_ = preparer.faire_terrain(lire, 200, 200)
         assert vide[100, 100] == attendu and eau[100, 100] == 1 - attendu
         assert mnt[100, 100] == pytest.approx(77)
 
