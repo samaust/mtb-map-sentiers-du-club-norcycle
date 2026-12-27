@@ -534,9 +534,11 @@ async function demarrer() {
   relier('voir-courbes', () => { uSol.courbes.value = +$('voir-courbes').checked; });
   const arbres = () => CLASSES.filter(c => c.case && VEGETATION.includes(c.code));
   function nommerArbres() { $('arbres').textContent = arbres().some(c => c.case.checked) ? 'Retirer les arbres' : 'Remettre les arbres'; }
+  // « Non classé » est caché au départ : surtout de la végétation basse. Dans des tuiles jamais reclassées, il contient tous les arbres et reste affiché.
+  const reclasse = VEGETATION.some(c => meta.classes[c]);
   for (const c of CLASSES.filter(c => meta.classes[c.code])) {
     const l = document.createElement('label'), i = document.createElement('i');
-    c.case = Object.assign(document.createElement('input'), { type: 'checkbox', checked: true, id: 'classe-' + c.code });
+    c.case = Object.assign(document.createElement('input'), { type: 'checkbox', checked: c.code !== 1 || !reclasse, id: 'classe-' + c.code });
     i.style.background = c.couleur;
     l.append(c.case, i, ...[['span', c.nom], ['small', compte(meta.classes[c.code])]].map(([b, t]) => Object.assign(document.createElement(b), { textContent: t })));
     $('classes').append(l);
