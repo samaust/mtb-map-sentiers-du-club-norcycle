@@ -248,7 +248,8 @@ def orienter(ligne, sens):
     if sens == "horaire":
         ok = np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y) > 0
     else:
-        est, sud = {"nord-ouest": (-1, -1), "nord-est": (1, -1), "sud-ouest": (-1, 1), "sud-est": (1, 1)}[sens]
+        est, sud = {"nord-ouest": (-1, -1), "nord-est": (1, -1), "sud-ouest": (-1, 1), "sud-est": (1, 1),
+                    "nord": (0, -1), "sud": (0, 1), "ouest": (-1, 0), "est": (1, 0)}[sens]
         ok = (x[-1] - x[0]) * est + (y[-1] - y[0]) * sud > 0
     return ligne if ok else ligne[::-1]
 

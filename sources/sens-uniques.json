@@ -1,6 +1,8 @@
-{"source":"Samuel Austin, 2026-12-27","methode":"sens : « horaire » pour une boucle, sinon la direction générale du parcours. Le tracé est retourné au besoin pour suivre ce sens.","sentiers":[
+{"source":"Samuel Austin ; panneau d'hiver du club Norcycle pour Blizzard et Oupelaï","methode":"sens : « horaire » pour une boucle, sinon la direction générale du parcours. Le tracé est retourné au besoin pour suivre ce sens.","sentiers":[
 {"nom":"Le Sommet","usage":"vtt","sens":"horaire"},
 {"nom":"Sommet","usage":"fatbike","sens":"horaire"},
+{"nom":"Blizzard","usage":"fatbike","sens":"ouest"},
+{"nom":"Oupelaï","usage":"fatbike","sens":"sud-ouest"},
 {"nom":"Descente des Raquettes","usage":"vtt","sens":"sud-ouest"},
 {"nom":"Le Trait de scie","usage":"vtt","sens":"nord-ouest"},
 {"nom":"La ris-ou-bêche","usage":"vtt","sens":"nord-ouest"}

@@ -137,6 +137,7 @@ def test_orienter():
     assert preparer.orienter(horaire, "horaire") == horaire
     assert preparer.orienter(horaire[::-1], "horaire") == horaire
     assert preparer.orienter([[0, 0], [5, 9]], "nord-ouest") == [[5, 9], [0, 0]]
+    assert preparer.orienter([[0, 0], [5, 9]], "ouest") == [[5, 9], [0, 0]]
 
 
 def test_barrieres(donnees):
