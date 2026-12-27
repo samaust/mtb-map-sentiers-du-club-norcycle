@@ -34,6 +34,9 @@ button:hover,select:hover{background:#28616c}
 .nx{background:#8a5a2b;border-radius:50%}.n1{background:#2fa84f;border-radius:50%}.n2{background:#2f78e0}.n3{background:#15171a;transform:rotate(45deg) scale(.85)}
 fieldset{border:0;padding:0;margin:0 0 10px}
 legend{font-weight:600;padding:0;margin-bottom:2px}
+.section{border-top:1px solid var(--lac2);margin:18px 0 0;padding-top:12px}
+.section legend{float:left;width:100%;font:600 21px/1.2 "Barlow Semi Condensed",sans-serif;margin-bottom:4px}
+.section legend+*{clear:both}
 fieldset label{display:flex;gap:10px;align-items:center;min-height:38px}
 #bloc-classes{margin:0 0 10px 12px}
 #surfaces{margin:0 0 14px 12px}
