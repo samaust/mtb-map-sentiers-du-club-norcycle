@@ -12,6 +12,7 @@ Produit, à partir des vrais points seulement :
   points/*.bin    points au-dessus du sol, avec leur classe, par bloc et niveau de détail
   sentiers.json   chemins OpenStreetMap et sentiers de fatbike posés sur le sol Lidar
   barrieres.json  barrières posées sur le sol Lidar
+  parcours.json   axes des sentiers à parcourir pendant la balade à vélo
 """
 import argparse
 import json
@@ -399,6 +400,42 @@ def poser_sentiers(source_osm, source_fatbike, source_gps, source_sens, crs, emp
     return sorted(sortie, key=lambda g: (g["genre"], g["nom"] or ""))
 
 
+def poser_parcours(source_axes, source_sens, sentiers, emprise, court=40):
+    """Parcours de la balade à vélo : axes des sentiers peints sur le sol, bout à bout, dans le sens permis.
+
+    Positions en décimètres depuis le coin nord-ouest. Les bouts de moins de `court` mètres sont écartés."""
+    ouest, nord = emprise[:2]
+    usages = {g["nom"]: g["usage"] for g in sentiers if g["genre"] == "sentier"}
+    sens = {(e["nom"], e["usage"]): e["sens"] for e in json.loads(source_sens.read_text())["sentiers"]} if source_sens else {}
+    suites = []
+    for a in json.loads(source_axes.read_text())["axes"]:
+        nom, ligne = a.get("nom"), [[p[0] - ouest, nord - p[1]] for p in a["ligne"]]
+        if nom not in usages:
+            continue
+        if suites and suites[-1][0] == nom and np.hypot(*np.subtract(suites[-1][1][-1], ligne[0])) < 3:
+            suites[-1][1].extend(ligne)
+        else:
+            suites.append((nom, ligne))
+    sortie = []
+    for nom, ligne in suites:
+        p = np.array(ligne)
+        p = p[np.r_[True, np.hypot(*np.diff(p, axis=0).T) > .05]]
+        longueur = np.hypot(*np.diff(p, axis=0).T).sum()
+        if longueur < court:
+            continue
+        g = {"nom": nom, "usage": usages[nom], "longueur": round(float(longueur))}
+        if (nom, usages[nom]) in sens:
+            g["sens_unique"] = True
+            p = np.array(orienter(p.tolist(), sens[nom, usages[nom]]))
+        sortie.append({**g, "ligne": np.round(p * 10).astype(int).ravel().tolist()})
+    for nom in {g["nom"] for g in sortie}:
+        parties = [g for g in sortie if g["nom"] == nom]
+        for i, g in enumerate(parties):
+            if len(parties) > 1:
+                g["partie"] = [i + 1, len(parties)]
+    return sortie
+
+
 def poser_barrieres(source, crs, emprise, mnt, vide):
     """Place les barrières sur le sol : [x, y, altitude]. Celles hors du secteur sont écartées."""
     ouest, nord, largeur, hauteur = emprise
@@ -464,8 +501,10 @@ def main(args=None):
             "classes": {int(c): int(classes[c]) for c in np.flatnonzero(classes)}}
     meta["blocs"], meta["points_hors_sol"] = ecrire_points(lire, mnt, meta, points, a.points)
     meta["points_gardes"] = sum(sum(b["n"]) for b in meta["blocs"])
-    (a.sortie / "sentiers.json").write_text(json.dumps(
-        poser_sentiers(a.osm, a.fatbike, a.gps, a.sens, crs, emprise, mnt, vide), ensure_ascii=False, separators=(",", ":")))
+    sentiers = poser_sentiers(a.osm, a.fatbike, a.gps, a.sens, crs, emprise, mnt, vide)
+    (a.sortie / "sentiers.json").write_text(json.dumps(sentiers, ensure_ascii=False, separators=(",", ":")))
+    parcours = poser_parcours(a.axes, a.sens, sentiers, emprise) if a.axes and a.axes.exists() else []
+    (a.sortie / "parcours.json").write_text(json.dumps(parcours, ensure_ascii=False, separators=(",", ":")))
     (a.sortie / "barrieres.json").write_text(json.dumps(
         poser_barrieres(a.barrieres, crs, emprise, mnt, vide), ensure_ascii=False, separators=(",", ":")))
     (a.sortie / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, separators=(",", ":")))

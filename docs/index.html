@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="fr" data-version="8c34debc2f">
+<html lang="fr" data-version="4b94348240">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sentiers Norcycle en 3D</title>
-<script type="application/json" id="versions">{"meta.json": "482c345e47", "terrain.bin": "90465b3654", "ombrage.png": "8603afee47", "nature.png": "4789b82fd5", "intensite.png": "d161bcd190", "sentiers.json": "7bd07d2b57", "barrieres.json": "f5c623c915", "points": "9122782eaa"}</script>
+<script type="application/json" id="versions">{"meta.json": "482c345e47", "terrain.bin": "90465b3654", "ombrage.png": "8603afee47", "nature.png": "4789b82fd5", "intensite.png": "d161bcd190", "sentiers.json": "7bd07d2b57", "barrieres.json": "f5c623c915", "parcours.json": "95305f0163", "velo.json": "e088d2021e", "points": "9122782eaa"}</script>
 <script>
 // Le navigateur peut garder une ancienne page : on demande au serveur si elle a changé, et on recharge une seule fois.
 fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.text() : '').then(html => {
@@ -14,24 +14,30 @@ fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.tex
   location.reload();
 }).catch(() => {});
 </script>
-<meta name="claude:search" content="Carte 3D des sentiers de vélo de montagne du club Norcycle à Sept-Îles, sur le relief et le nuage de points Lidar. On tourne, on zoome, on affiche les sentiers de vélo de montagne, de fatbike ou les deux, et on choisit un sentier pour voir son tracé et son profil d'altitude. Relief clair, points colorés par classe (sentier, route, bâtiment, végétation) et panneau bleu lac.">
+<meta name="claude:search" content="Carte 3D des sentiers de vélo de montagne du club Norcycle à Sept-Îles, sur le relief et le nuage de points Lidar. On tourne, on zoome, on affiche les sentiers de vélo de montagne, de fatbike ou les deux, et on choisit un sentier pour voir son tracé et son profil d'altitude. On peut aussi rouler sur un sentier, vu de derrière un cycliste, avec le profil comme barre de lecture. Relief clair, points colorés par classe (sentier, route, bâtiment, végétation) et panneau bleu lac.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600&display=swap">
-<link rel="stylesheet" href="style.css?v=798a987319">
+<link rel="stylesheet" href="style.css?v=a3e4e227a3">
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
 "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}
 </script>
+<link rel="modulepreload" id="module-balade" href="balade.js?v=5f67810c5a">
 </head>
 <body>
-<main id="scene" aria-label="Vue 3D du secteur"><div id="noms" aria-hidden="true"></div></main>
+<main id="scene" aria-label="Vue 3D du secteur"><div id="noms" aria-hidden="true"></div><span id="ici" hidden>Vélo</span></main>
 
 <aside id="panneau">
   <header>
     <h1>Sentiers Norcycle</h1>
-    <button id="plier" aria-expanded="true" aria-controls="contenu">Réduire</button>
+    <button id="plier">Fermer</button>
   </header>
   <div id="contenu">
     <p id="etat" role="status">Chargement du relief…</p>
+    <div id="depart">
+      <label>Balade à vélo <select id="b-sentier"></select></label>
+      <button id="b-rouler">Rouler sur ce sentier</button>
+      <p id="b-erreur" role="alert" hidden>La balade n'a pas pu être chargée. Réessayez.</p>
+    </div>
     <fieldset id="usages">
       <legend>Sentiers à afficher</legend>
       <label><input type="checkbox" id="voir-vtt" checked> Vélo de montagne (été)</label>
@@ -40,7 +46,7 @@ fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.tex
     <button id="ouvrir-droits" aria-haspopup="dialog">Carte des droits fonciers</button>
     <div id="liste-vtt" class="liste" role="group" aria-labelledby="titre-vtt"><h2 id="titre-vtt">Vélo de montagne</h2></div>
     <div id="liste-fatbike" class="liste" role="group" aria-labelledby="titre-fatbike"><h2 id="titre-fatbike">Fatbike</h2></div>
-    <fieldset class="section">
+    <fieldset class="section" id="reperes">
       <legend>Repères</legend>
       <label><input type="checkbox" id="voir-route" checked> <span class="voie route">Routes</span></label>
       <label><input type="checkbox" id="voir-secondaire" checked> <span class="voie secondaire">Chemins secondaires</span></label>
@@ -88,20 +94,33 @@ fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.tex
       Classement par règles et cartes, sans vérification sur le terrain ; là où le Lidar ne montre pas un sentier, sa place est choisie d'après le GPS. Le nombre à côté d'une classe compte tous les points du levé.
       Tracés : © <a href="https://www.openstreetmap.org/copyright">contributeurs OpenStreetMap</a>, ODbL ; Samuel Austin pour les données GPS des sentiers et des barrières. Ils peuvent s'écarter de quelques mètres du vrai sentier. Niveaux de difficulté d'été : <a href="https://www.trailforks.com/region/sentiers-du-club-norcycle/">Trailforks</a> et panneau du club.</p>
       <p>Fatbike : Oupelaï et quelques raccords sont relevés sur la <a href="https://norcycle.myshopify.com/pages/etat-des-sentiers">carte d'hiver du club</a>, qui donne aussi l'état des sentiers. Écart possible : 15 m.</p>
+      <p>Balade : vélo d'après <a href="https://sketchfab.com/3d-models/mountain-bike-mtb-low-poly-853eacaf1a4f4f99816aa2dd54dd2ae5">Mountain Bike (MTB) Low Poly</a> de guillaumemariette156, cycliste d'après <a href="https://sketchfab.com/3d-models/low-poly-test-dummy-2f0d22a321d846eb80bf7497a527c5d2">Low-poly test dummy.</a> de HipDaMaster, tous deux <a href="https://creativecommons.org/licenses/by/4.0/deed.fr">CC BY 4.0</a>, modifiés : mis à l'échelle, pédales et rayons ajoutés, cycliste articulé, bras allongés, couleurs ajustées.</p>
     </footer>
   </div>
 </aside>
 
 <nav id="vues" aria-label="Vue">
+  <button id="b-derriere">Derrière le vélo</button>
   <button id="vue-ensemble">Ensemble</button>
   <button id="vue-dessus">Dessus</button>
   <button id="nord" title="Remettre le nord en haut"><span id="aiguille" aria-hidden="true">▲</span> Nord</button>
+  <button id="b-reglages" aria-expanded="true" aria-controls="panneau">Réglages</button>
   <output id="altitude"></output>
 </nav>
 
 <section id="profil" hidden aria-live="polite">
-  <header><h2 id="p-nom"></h2><p id="p-chiffres"></p><button id="p-fermer">Fermer</button></header>
+  <header><h2 id="p-nom"></h2><p id="p-chiffres"></p><button id="p-rouler">Rouler à vélo</button><button id="p-fermer">Fermer</button></header>
   <svg id="p-svg" role="img" aria-label="Profil d'altitude"></svg>
+</section>
+<section id="barre" aria-label="Lecture de la balade">
+  <div id="commandes">
+    <button id="b-jouer" data-icone="lecture">Lecture</button>
+    <button id="b-inverser" aria-pressed="false">Inverser le sens</button>
+    <label id="vit">Vitesse<input type="range" id="b-vitesse" min="3" max="60" step="1" value="18"><output id="b-kmh"></output></label>
+    <button id="b-quitter">Quitter</button>
+    <output id="b-lecture" aria-live="off"></output>
+  </div>
+  <svg id="b-svg" role="slider" tabindex="0" aria-label="Position sur le profil du sentier" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0"></svg>
 </section>
 <dialog id="droits" aria-labelledby="d-titre">
   <header><h2 id="d-titre">Droits fonciers du secteur</h2>
@@ -123,6 +142,6 @@ fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.tex
   d.onclick = e => { if (e.target === d) d.close(); };
 }
 </script>
-<script type="module" src="app.js?v=e10f3a9a10"></script>
+<script type="module" src="app.js?v=e2b0846585"></script>
 </body>
 </html>

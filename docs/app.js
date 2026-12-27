@@ -10,10 +10,12 @@ const COULEURS = { 1: '#2fa84f', 2: '#2f78e0', 3: '#15171a' };
 const NIVEAUX = { 1: 'Facile', 2: 'Intermédiaire', 3: 'Difficile' };
 const GENRES = { vtt: 'Vélo de montagne', oui: 'Fatbike, suit un sentier d\'été', 'en partie': 'Fatbike, suit en partie des sentiers d\'été', non: 'Fatbike, hiver seulement' };
 // classes : codes LAS, couleur. Le sol, l'eau, les sentiers, les routes et les pistes de ski forment la surface ; le reste est en points.
-const VOIES = [64, 11, 65], VEGETATION = [5, 4, 3], SOL = '#b98d5c', EAU = '#3d92dc';
+const VOIES = [64, 11, 65], VEGETATION = [5, 4, 3], SOL = ['#b98d5c', '#8d6540'], EAU = ['#3d92dc', '#123f78'];   // au repos, en balade
 const CLASSES = [[64, 'Sentier de vélo', '#ffe14a'], [11, 'Route ou chemin', '#f1efe9'], [65, 'Piste de ski de fond', '#f07cc8'], [6, 'Bâtiment', '#ff4a3d'],
   [5, 'Végétation, plus de 5 m', '#1f8a4c'], [4, 'Végétation, 2 à 5 m', '#58b84e'], [3, 'Végétation, 0,3 à 2 m', '#a9d67a'],
   [1, 'Non classé', '#8f929c']].map(([code, nom, couleur]) => ({ code, nom, couleur }));
+// couleurs plus naturelles pendant la balade à vélo
+const NATUREL = { 64: '#cda468', 11: '#8b8f96', 6: '#c8372d', 5: '#2f7038', 4: '#5a9c40', 3: '#a3c35c' };
 const etroit = matchMedia('(max-width:820px)');
 const calme = matchMedia('(prefers-reduced-motion:reduce)');
 const metres = v => v >= 1000 ? (v / 1000).toLocaleString('fr-CA', { maximumFractionDigits: 1 }) + ' km' : Math.round(v) + ' m';
@@ -35,14 +37,15 @@ async function lire(nom, suivi) {
 }
 
 async function demarrer() {
-  let meta, hauteurs, sentiers, barrieres, ombrage, nature, intensite;
+  let meta, hauteurs, sentiers, barrieres, parcours, ombrage, nature, intensite;
   try {
     meta = await (await lire('meta.json')).json();
     const total = (meta.largeur / meta.pas + 1) * (meta.hauteur / meta.pas + 1) * 2;
-    [hauteurs, sentiers, barrieres, ombrage, nature, intensite] = await Promise.all([
+    [hauteurs, sentiers, barrieres, parcours, ombrage, nature, intensite] = await Promise.all([
       lire('terrain.bin', n => dire(`Chargement du relief… ${Math.round(100 * n / total)} %`)).then(b => new Uint16Array(b)),
       lire('sentiers.json').then(r => r.json()),
       lire('barrieres.json').then(r => r.json()),
+      lire('parcours.json').then(r => r.json()),
       ...['ombrage.png', 'nature.png', 'intensite.png'].map(n => new THREE.TextureLoader().loadAsync(adresse(n)))]);
   } catch (e) {
     console.error(e);
@@ -72,7 +75,8 @@ async function demarrer() {
     const a = haut(i, j), b = haut(i + 1, j), c = haut(i, j + 1), d = haut(i + 1, j + 1);
     if (Math.max(a, b, c, d) === VIDE) return NaN;
     const p = u - i, q = v - j;
-    return ((a * (1 - p) + b * p) * (1 - q) + (c * (1 - p) + d * p) * q) / 100;
+    // mêmes triangles que le maillage affiché : les roues touchent le sol
+    return (p + q < 1 ? a + (b - a) * p + (c - a) * q : d + (c - d) * (1 - p) + (b - d) * (1 - q)) / 100;
   }
 
   for (const t of [ombrage, nature, intensite]) { t.colorSpace = THREE.NoColorSpace; t.anisotropy = rendu.capabilities.getMaxAnisotropy(); }
@@ -85,13 +89,13 @@ async function demarrer() {
       return t<.25?mix(a,b,t*4.):t<.5?mix(b,c,t*4.-1.):t<.75?mix(c,d,t*4.-2.):mix(d,e,t*4.-3.);
     }`;
   const uSol = { ombre: { value: ombrage }, nature: { value: nature }, intensite: { value: intensite }, classes: { value: teintes }, mode: { value: 0 }, courbes: { value: 0 }, taille: { value: new THREE.Vector2(L, H) },
-    alt: { value: new THREE.Vector2(...amplitude) }, base: { value: meta.alt_min } };
+    alt: { value: new THREE.Vector2(...amplitude) }, base: { value: meta.alt_min }, balade: { value: 0 }, velo: { value: new THREE.Vector4(0, 0, 0, 1) } };
   const matSol = new THREE.ShaderMaterial({
     uniforms: uSol, side: THREE.DoubleSide,
     vertexShader: `attribute float pente; varying vec3 p; varying float s;
       varying float loin;
       void main(){ p=position; s=pente; vec4 m=modelViewMatrix*vec4(position,1.); loin=-m.z; gl_Position=projectionMatrix*m; }`,
-    fragmentShader: `uniform sampler2D ombre,nature,intensite; uniform vec4 classes[66]; varying float loin; uniform int mode; uniform float courbes,base; uniform vec2 taille,alt; varying vec3 p; varying float s; ${rampe}
+    fragmentShader: `uniform sampler2D ombre,nature,intensite; uniform vec4 classes[66]; varying float loin; uniform int mode; uniform float courbes,base,balade; uniform vec4 velo; uniform vec2 taille,alt; varying vec3 p; varying float s; ${rampe}
       float h(vec2 q){ q=fract(q*vec2(.1031,.1030)); float k=dot(q,q.yx+33.33); q+=k; return fract((q.x+q.y)*q.x*7.13); }
       float bruit(vec2 q){ vec2 i=floor(q),f=fract(q); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
       // d : distance au bord d'une zone, plus de .502 dedans ; bord net à toutes les échelles
@@ -112,9 +116,9 @@ async function demarrer() {
         vec3 voies=vec3(dans(n.r)*classes[64].a,dans(n.g)*classes[11].a,dans(n.b)*classes[65].a);
         if(mode==4){
           float grain=(bruit(q*9.)-.5)*.30*(1.-smoothstep(15.,60.,loin))+(bruit(q*1.7)-.5)*.22*(1.-smoothstep(80.,300.,loin));
-          c=vec3(.725,.553,.361)*(.80+.35*texture2D(intensite,uv).r);
+          c=mix(vec3(.725,.553,.361),vec3(.553,.396,.251),balade)*(.80+.35*texture2D(intensite,uv).r);
           c=mix(c,classes[65].rgb,voies.b); c=mix(c,classes[11].rgb,voies.g);
-          c=mix(c,vec3(.239,.573,.863),o.g*(1.-voies.r)); c=mix(c,classes[64].rgb,voies.r);
+          c=mix(c,mix(vec3(.239,.573,.863),vec3(.071,.247,.471),balade),o.g*(1.-voies.r)); c=mix(c,classes[64].rgb,voies.r);
           c*=(1.+grain*(1.-o.g*.8))*(.45+.70*o.r);
         }
         if(courbes>.5){
@@ -122,6 +126,8 @@ async function demarrer() {
           bool maitre=abs(mod(floor(a+.5),5.))<.5;
           c=mix(c,vec3(.25,.17,.10),(1.-smoothstep(maitre?.8:.3,maitre?1.8:1.2,d))*(maitre?.75:.45)*(1.-o.g));
         }
+        vec2 r=p.xz-velo.xy; r=vec2(r.x*velo.w-r.y*velo.z,r.x*velo.z+r.y*velo.w)/vec2(.26,.80);   // ombre du vélo
+        c*=1.-.55*balade*exp(-dot(r,r)*1.4);
         gl_FragColor=vec4(c,1.);
       }` });
   const parBloc = meta.bloc / pas;
@@ -261,10 +267,11 @@ async function demarrer() {
   reperes.sort((a, b) => b.longueur - a.longueur);
 
   /* ---------- points ---------- */
-  const uPoints = { classes: { value: teintes }, mode: { value: 0 }, echelle: { value: 1 }, grain: { value: 1 }, alt: { value: new THREE.Vector2(...amplitude) } };
+  const uPoints = { classes: { value: teintes }, mode: { value: 0 }, echelle: { value: 1 }, grain: { value: 1 }, alt: { value: new THREE.Vector2(...amplitude) },
+    balade: { value: 0 }, devant: { value: new THREE.Vector3(0, 0, -5) } };
   const matPoints = new THREE.ShaderMaterial({
     uniforms: uPoints, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc,
-    vertexShader: `attribute vec2 infos; attribute float classe; uniform vec4 classes[66]; uniform int mode; uniform float echelle,grain; uniform vec2 alt; varying vec3 c; ${rampe}
+    vertexShader: `attribute vec2 infos; attribute float classe; uniform vec4 classes[66]; uniform int mode; uniform float echelle,grain,balade; uniform vec3 devant; uniform vec2 alt; varying vec3 c; ${rampe}
       void main(){
         int k=int(classe+.5);
         if(classes[k].a<.5){ gl_Position=vec4(2.,2.,2.,1.); gl_PointSize=1.; return; }
@@ -272,6 +279,10 @@ async function demarrer() {
         vec4 m=modelViewMatrix*vec4(position.xzy,1.);
         gl_Position=projectionMatrix*m;
         gl_PointSize=clamp(echelle*grain/-m.z,1.5,16.);
+        if(balade>.5){                           // rien ne se place entre la caméra et le cycliste
+          if(-m.z<-devant.z+.4&&(-m.z<1.2||length(m.xy-devant.xy*(m.z/devant.z))<1.1)){ gl_Position=vec4(2.,2.,2.,1.); gl_PointSize=1.; return; }
+          gl_PointSize=clamp(echelle*min(grain,1.1)*.55/-m.z,1.5,26.);
+        }
         float t=clamp(h/16.,0.,1.);
         c=t<.5?mix(vec3(.13,.24,.18),vec3(.24,.44,.27),t*2.):mix(vec3(.24,.44,.27),vec3(.66,.77,.42),t*2.-1.);
         if(mode==1) c=rampe((position.z*.01-alt.x)/(alt.y-alt.x));
@@ -329,11 +340,26 @@ async function demarrer() {
   }
 
   /* ---------- rendu à la demande ---------- */
-  let demande = 0, vol = null;
+  let demande = 0, vol = null, balade = null;
   const demander = () => { demande ||= requestAnimationFrame(image); };
   const v = new THREE.Vector3();
   function image(t) {
     demande = 0;
+    if (balade?.active) {
+      const bouge = balade.avancer(t);
+      plans();
+      const loin = balade.recul > 40;            // de loin, le cycliste et le sentier peint sont trop petits pour être vus
+      for (const [nom, g] of Object.entries(traits)) g.visible = loin && $('voir-' + nom).checked;
+      rendu.render(scene, camera);
+      $('aiguille').style.transform = `rotate(${balade.azimut}rad)`;
+      $('ici').hidden = !loin;
+      if (loin) {
+        v.copy(balade.cycliste); v.y += 2; v.project(camera);
+        $('ici').style.transform = `translate(${(v.x + 1) / 2 * rendu.domElement.clientWidth}px,${(1 - v.y) / 2 * rendu.domElement.clientHeight}px) translate(-50%,-100%)`;
+      }
+      if (bouge) demander();
+      return;
+    }
     if (vol) {
       vol.debut ??= t;
       const a = Math.min(1, (t - vol.debut) / vol.duree), e = a * a * (3 - 2 * a);
@@ -344,10 +370,20 @@ async function demarrer() {
     const bouge = controles.update();
     const s = sol(camera.position.x, camera.position.z) * monde.scale.y + 4;
     if (camera.position.y < s) camera.position.y = s;
+    if (curseur.visible) {                       // même taille à l'écran et posé sur le relief, même amplifié
+      curseur.position.y = hauteur * monde.scale.y;
+      curseur.scale.setScalar(camera.position.distanceTo(curseur.position) * .009);
+    }
     rendu.render(scene, camera);
     placerNoms();
     $('aiguille').style.transform = `rotate(${controles.getAzimuthalAngle()}rad)`;
     if (bouge || vol) demander();
+  }
+  // En balade, la caméra est près du sol et son recul n'a pas de limite : les plans de coupe suivent la distance.
+  function plans() {
+    const p = camera.position, d = Math.hypot(Math.max(0, Math.abs(p.x) - L / 2), Math.max(0, p.y - amplitude[1] * monde.scale.y - 30), Math.max(0, Math.abs(p.z) - H / 2));
+    camera.near = Math.max(.3, d * .5); camera.far = Math.max(15000, d + 5000);
+    camera.updateProjectionMatrix();
   }
   // Avance le long d'un rayon jusqu'au sol ; renvoie le point touché ou null.
   function toucher(origine, dir, max = 12000) {
@@ -372,6 +408,10 @@ async function demarrer() {
       const vue = $('voir-barrieres').checked && p.z < 1 && x > 0 && y > 0 && x < l && y < h && !toucher(camera.position, dir, loin - 12);
       b.el.style.visibility = vue ? 'visible' : 'hidden';
       if (vue) { pris.push([x - 12, y - 12, x + 12, y + 12]); b.el.style.transform = `translate(${x - 12}px,${y - 12}px)`; }
+    }
+    if (curseur.visible) {                       // un nom ne cache pas le point choisi sur le profil
+      const p = v.copy(curseur.position).project(camera), x = (p.x + 1) / 2 * l, y = (1 - p.y) / 2 * h;
+      pris.push([x - 14, y - 14, x + 14, y + 14]);
     }
     const montrer = $('voir-noms').checked;
     for (const s of choix ? [choix, ...reperes.filter(r => r !== choix)] : reperes) {
@@ -435,21 +475,32 @@ async function demarrer() {
   const OBLIQUE = new THREE.Vector3(0, .75, 1), DESSUS = new THREE.Vector3(0, 1, .001);
   const ensemble = () => reperes.some(visible) ? boiteDe(reperes.filter(visible))
     : new THREE.Box3(new THREE.Vector3(-L / 2, 0, -H / 2), new THREE.Vector3(L / 2, amplitude[1], H / 2));
-  $('vue-ensemble').onclick = () => aller(...cadrer(ensemble(), OBLIQUE));
-  $('vue-dessus').onclick = () => aller(...cadrer(choix ? boiteDe([choix]) : ensemble(), DESSUS));
+  $('vue-ensemble').onclick = () => balade?.active ? balade.voir('ensemble') : aller(...cadrer(ensemble(), OBLIQUE));
+  $('vue-dessus').onclick = () => balade?.active ? balade.voir('dessus') : aller(...cadrer(choix ? boiteDe([choix]) : ensemble(), DESSUS));
   $('nord').onclick = () => {
+    if (balade?.active) return balade.voir('nord');
     const d = camera.position.clone().sub(controles.target);
     aller(controles.target.clone(), controles.target.clone().add(new THREE.Vector3(0, d.y, Math.max(.01, Math.hypot(d.x, d.z)))));
   };
 
   /* ---------- sentier choisi et profil ---------- */
-  let choix = null;
+  let choix = null, pointe = null;               // point du profil choisi, gardé après le relâchement
   const curseur = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({ color: '#ff7a3c', depthTest: false }));
   curseur.renderOrder = 7; curseur.visible = false;
+  let hauteur = 0;                               // du curseur, sans l'amplification du relief
+  const contour = new THREE.Mesh(curseur.geometry, new THREE.MeshBasicMaterial({ color: '#fff', depthTest: false }));
+  contour.scale.setScalar(1.4); contour.renderOrder = 6;
+  curseur.add(contour);
   scene.add(curseur);
+  function placerScene() {
+    const bas = balade?.active ? $('barre') : choix && $('profil');
+    // la vue 3D et, sur un petit écran, les réglages s'arrêtent au-dessus du profil
+    document.body.style.setProperty('--bas', bas ? bas.offsetHeight + 'px' : '0px');
+  }
   function choisir(s, voler) {
     if (choix) { choix.bord.material.color.set(choix.style[0]); choix.bord.material.linewidth = choix.style[1]; choix.bouton.setAttribute('aria-pressed', false); choix.nomEl.className = ''; }
-    choix = s; curseur.visible = false;
+    if (s !== choix) pointe = null;
+    choix = s;
     $('profil').hidden = !s;
     if (s) {
       s.bord.material.color.set('#ff7a3c'); s.bord.material.linewidth = 10;
@@ -457,11 +508,11 @@ async function demarrer() {
       if (etroit.matches) plier(true);
       const z = s.lignes.flat().map(p => p[2]);
       $('p-nom').textContent = s.nom;
+      $('p-rouler').hidden = !parcours.some(p => p.nom === s.nom && p.usage === s.usage);
       $('p-chiffres').textContent = `${GENRES[s.usage === 'vtt' ? 'vtt' : s.ete]}${s.niveau == null ? '' : `, ${NIVEAUX[s.niveau].toLowerCase()}`}${s.sens_unique ? ', sens unique' : ''} : ${metres(s.longueur)}, montée ${s.montee} m et descente ${s.descente} m dans le sens ${s.sens_unique ? 'permis' : 'du tracé'}, de ${Math.round(Math.min(...z))} à ${Math.round(Math.max(...z))} m d'altitude`;
       dessinerProfil();
     }
-    // la vue 3D s'arrête au-dessus du profil
-    $('scene').style.bottom = s ? innerHeight - $('profil').getBoundingClientRect().top + 'px' : '';
+    placerScene();
     dimensionner();
     if (s) {
       if (voler) aller(...cadrer(boiteDe([s]), OBLIQUE, 1.5));
@@ -469,6 +520,7 @@ async function demarrer() {
     demander();
   }
   let trace = [];
+  const decrire = t => `${metres(t.d)} : ${t.p[2].toFixed(1).replace('.', ',')} m d'altitude`;
   function dessinerProfil() {
     const svg = $('p-svg'), l = svg.clientWidth, h = svg.clientHeight;
     if (!choix || !l) return;
@@ -480,7 +532,7 @@ async function demarrer() {
     const z = trace.map(t => t.p[2]), milieu = (Math.min(...z) + Math.max(...z)) / 2;
     const demi = Math.max(8, (Math.max(...z) - Math.min(...z)) / 2 * 1.1), bas = milieu - demi, sommet = milieu + demi;
     const X = q => 46 + q / d * (l - 60), Y = a => h - 24 - (a - bas) / (sommet - bas) * (h - 34);
-    const unite = demi > 40 ? 20 : demi > 16 ? 10 : 5;
+    const unite = [5, 10, 20, 50].find(u => u / (sommet - bas) * (h - 34) >= 15) ?? 100;   // étiquettes jamais superposées
     let sv = '';
     for (let a = Math.ceil(bas / unite) * unite; a <= sommet; a += unite)
       sv += `<line class="regle" x1="46" x2="${l - 14}" y1="${Y(a)}" y2="${Y(a)}"/><text x="40" y="${Y(a) + 4}" text-anchor="end">${a} m</text>`;
@@ -490,22 +542,27 @@ async function demarrer() {
     });
     sv += `<text x="46" y="${h - 6}">0</text><text x="${l - 14}" y="${h - 6}" text-anchor="end">${metres(d)}</text><line class="curseur" y1="6" y2="${h - 24}" visibility="hidden"/>`;
     svg.innerHTML = sv;
-    svg.onpointermove = e => {
-      const q = (e.clientX - svg.getBoundingClientRect().left - 46) / (l - 60) * d;
-      const t = trace.reduce((a, b) => Math.abs(b.d - q) < Math.abs(a.d - q) ? b : a);
+    const montrer = t => {
       const c = svg.querySelector('.curseur');
-      c.setAttribute('x1', X(t.d)); c.setAttribute('x2', X(t.d)); c.setAttribute('visibility', 'visible');
-      curseur.position.set(...versMonde(t.p, 2)); curseur.position.y *= monde.scale.y;
-      curseur.scale.setScalar(camera.position.distanceTo(curseur.position) * .009);
-      curseur.visible = true;
-      $('altitude').textContent = `${metres(t.d)} : ${t.p[2].toFixed(1).replace('.', ',')} m d'altitude`;
+      c.setAttribute('visibility', t ? 'visible' : 'hidden');
+      if (t) { c.setAttribute('x1', X(t.d)); c.setAttribute('x2', X(t.d)); curseur.position.set(...versMonde(t.p, 2)); hauteur = curseur.position.y; }
+      curseur.visible = !!t;
+      $('altitude').textContent = t ? decrire(t) : '';
       demander();
     };
-    svg.onpointerleave = () => { curseur.visible = false; svg.querySelector('.curseur')?.setAttribute('visibility', 'hidden'); demander(); };
+    const lire = e => {
+      const q = (e.clientX - svg.getBoundingClientRect().left - 46) / (l - 60) * d;
+      return trace.reduce((a, b) => Math.abs(b.d - q) < Math.abs(a.d - q) ? b : a);
+    };
+    svg.onpointerdown = e => { svg.setPointerCapture(e.pointerId); montrer(pointe = lire(e)); };
+    // une souris qui survole montre un point de passage tant qu'aucun n'est choisi
+    svg.onpointermove = e => { if (e.buttons) montrer(pointe = lire(e)); else if (!pointe) montrer(lire(e)); };
+    svg.onpointerleave = () => montrer(pointe);
+    montrer(pointe);
   }
   new ResizeObserver(() => {
     dessinerProfil();
-    if (choix) $('scene').style.bottom = innerHeight - $('profil').getBoundingClientRect().top + 'px';
+    if (choix) placerScene();
   }).observe($('profil'));
   $('p-fermer').onclick = () => choisir(null);
 
@@ -520,16 +577,17 @@ async function demarrer() {
   let depart = null;
   rendu.domElement.addEventListener('pointerdown', e => { depart = [e.clientX, e.clientY]; });
   rendu.domElement.addEventListener('pointermove', e => {
-    if (e.buttons || e.pointerType === 'touch') return;
+    if (e.buttons || e.pointerType === 'touch' || balade?.active) return;
     const p = viser(e);
-    $('altitude').textContent = p ? `Sol à ${(p.y / monde.scale.y + meta.alt_min).toFixed(1).replace('.', ',')} m d'altitude` : '';
+    $('altitude').textContent = p ? `Sol à ${(p.y / monde.scale.y + meta.alt_min).toFixed(1).replace('.', ',')} m d'altitude` : pointe ? decrire(pointe) : '';
   });
   rendu.domElement.addEventListener('click', e => {
-    if (!depart || Math.hypot(e.clientX - depart[0], e.clientY - depart[1]) > 5) return;
+    if (balade?.active || !depart || Math.hypot(e.clientX - depart[0], e.clientY - depart[1]) > 5) return;
     const p = viser(e);
     const [t] = rayon.intersectObjects(reperes.filter(visible).map(s => s.trait), false);
     // un sentier caché derrière une colline ne se choisit pas
     if (t && !(p && t.distance > p.distanceTo(camera.position) + 25)) choisir(t.object.userData, false);
+    else if (pointe) { pointe = null; dessinerProfil(); }   // ailleurs : le sentier reste choisi, sans position
   });
 
   /* ---------- réglages ---------- */
@@ -551,11 +609,11 @@ async function demarrer() {
   for (const c of CLASSES.filter(c => meta.classes[c.code])) {
     const l = document.createElement('label'), i = document.createElement('i');
     c.case = Object.assign(document.createElement('input'), { type: 'checkbox', checked: c.code !== 1 || !reclasse, id: 'classe-' + c.code });
-    i.style.background = c.couleur;
     l.append(c.case, i, ...[['span', c.nom], ['small', compte(meta.classes[c.code])]].map(([b, t]) => Object.assign(document.createElement(b), { textContent: t })));
     $(VOIES.includes(c.code) ? 'surfaces' : 'classes').append(l);
     relier(c.case.id, () => {
-      const v = parseInt(c.couleur.slice(1), 16);
+      const teinte = balade?.active && NATUREL[c.code] || c.couleur, v = parseInt(teinte.slice(1), 16);
+      i.style.background = teinte;
       teintes[c.code].set((v >> 16) / 255, (v >> 8 & 255) / 255, (v & 255) / 255, +c.case.checked);
       nommerArbres();
     });
@@ -575,7 +633,7 @@ async function demarrer() {
     e.replaceChildren();
     if (!bornes) return;
     const barre = document.createElement('b'), texte = document.createElement('span');
-    barre.style.background = { 3: 'linear-gradient(90deg,#ededed 50%,#ed733d 50%)', 4: `linear-gradient(90deg,${SOL} 50%,${EAU} 50%)` }[m] ?? degrade;
+    barre.style.background = { 3: 'linear-gradient(90deg,#ededed 50%,#ed733d 50%)', 4: `linear-gradient(90deg,${SOL[+!!balade?.active]} 50%,${EAU[+!!balade?.active]} 50%)` }[m] ?? degrade;
     texte.append(...bornes.map(b => Object.assign(document.createElement('span'), { textContent: b })));
     e.append(barre, texte);
   });
@@ -592,15 +650,83 @@ async function demarrer() {
     const avant = monde.scale.y, apres = +$('ex').value, d = controles.target.y * (apres / avant - 1);
     monde.scale.y = apres; controles.target.y += d; camera.position.y += d;
     $('ex-valeur').textContent = apres.toLocaleString('fr-CA') + '×';
+    balade?.reposer();
   });
   function plier(oui) {
     $('panneau').classList.toggle('plie', oui);
-    $('plier').textContent = oui ? 'Ouvrir' : 'Réduire';
-    $('plier').setAttribute('aria-expanded', !oui);
+    $('b-reglages').setAttribute('aria-expanded', !oui);
   }
-  $('plier').onclick = () => plier(!$('panneau').classList.contains('plie'));
+  $('plier').onclick = () => { plier(true); $('b-reglages').focus(); };
+  $('b-reglages').onclick = () => plier(!$('panneau').classList.contains('plie'));
   plier(etroit.matches);
   etroit.addEventListener('change', () => plier(etroit.matches));
+
+  /* ---------- balade à vélo ---------- */
+  for (const [usage, titre] of [['vtt', 'Vélo de montagne'], ['fatbike', 'Fatbike (hiver)']]) {
+    const g = Object.assign(document.createElement('optgroup'), { label: titre });
+    parcours.map((p, i) => ({ ...p, i })).filter(p => p.usage === usage).sort((a, b) => a.nom.localeCompare(b.nom, 'fr') || a.i - b.i)
+      .forEach(p => g.append(new Option(`${p.nom}${p.partie ? `, partie ${p.partie[0]} de ${p.partie[1]}` : ''} (${metres(p.longueur)}${p.sens_unique ? ', sens unique' : ''})`, p.i)));
+    if (g.children.length) $('b-sentier').append(g);
+  }
+  $('depart').hidden = !parcours.length;
+  if (parcours.some(p => p.nom === 'La Promenade')) $('b-sentier').value = parcours.findIndex(p => p.nom === 'La Promenade');
+  let avant = null;
+  // Les modèles du vélo et du cycliste ne sont chargés qu'à la première balade.
+  async function preparerBalade() {
+    if (balade) return;
+    const [{ creerBalade }, modeles] = await Promise.all([import($('module-balade').href), lire('velo.json').then(r => r.json())]);
+    balade ??= creerBalade({ scene, camera, dom: rendu.domElement, L, H, parcours, modeles, demander,
+      sol: (x, z) => sol(x, z) * monde.scale.y, vraie: (x, z) => sol(x, z) + meta.alt_min,
+      ombre: uSol.velo.value, devant: uPoints.devant.value, surChangement });
+  }
+  function surChangement(oui) {
+    if (oui && !avant) { avant = { position: camera.position.clone(), cible: controles.target.clone(), choix, pointe }; choisir(null); }
+    document.body.classList.toggle('en-balade', oui);
+    if (oui) { plier(false); $('contenu').scrollTop = 0; plier(etroit.matches); }   // un panneau caché ne défile pas
+    vol = null; controles.enabled = !oui; curseur.visible = false; $('altitude').textContent = ''; $('ici').hidden = true;
+    for (const [nom, g] of Object.entries(traits)) g.visible = !oui && $('voir-' + nom).checked;
+    uSol.balade.value = uPoints.balade.value = +oui;
+    for (const e of [...CLASSES.map(c => c.case), $('mode-sol')]) e?.dispatchEvent(new Event('input'));
+    camera.fov = oui ? 62 : 45;
+    if (!oui) {
+      Object.assign(camera, { near: 2, far: 15000 });
+      camera.position.copy(avant.position); controles.target.copy(avant.cible);
+      const { choix: c, pointe: m } = avant; avant = null;
+      if (c) { choisir(c, false); pointe = m; dessinerProfil(); }
+    }
+    placerScene(); fond(); dimensionner();
+  }
+  new ResizeObserver(placerScene).observe($('barre'));
+  // Parcours et distance les plus proches d'un point du profil. La distance déjà parcourue départage les boucles et les croisements.
+  function trouverDepart({ d, p: [x, y] }) {
+    let mieux = { cout: Infinity }, avant = 0;
+    parcours.forEach(({ nom, usage, ligne: q }, k) => {
+      if (nom !== choix.nom || usage !== choix.usage) return;
+      let a = 0;
+      for (let i = 0; i + 3 < q.length; i += 2) {
+        const x0 = q[i] / 10, y0 = q[i + 1] / 10, dx = q[i + 2] / 10 - x0, dy = q[i + 3] / 10 - y0, l = Math.hypot(dx, dy);
+        const f = l ? Math.min(1, Math.max(0, ((x - x0) * dx + (y - y0) * dy) / (l * l))) : 0, ici = a + f * l;
+        const cout = Math.hypot(x - x0 - f * dx, y - y0 - f * dy) + .03 * Math.abs(avant + ici - d);
+        if (cout < mieux.cout) mieux = { cout, k, d: ici };
+        a += l;
+      }
+      avant += a;
+    });
+    return mieux;
+  }
+  async function rouler(d) {
+    const b = $('b-rouler');
+    b.disabled = $('p-rouler').disabled = true; $('b-erreur').hidden = true;
+    try { await preparerBalade(); balade.entrer(+$('b-sentier').value, d); }
+    catch (e) { console.error(e); $('b-erreur').hidden = false; plier(false); }
+    b.disabled = $('p-rouler').disabled = false;
+  }
+  $('b-rouler').onclick = () => rouler();
+  $('p-rouler').onclick = () => {
+    const { k, d } = pointe ? trouverDepart(pointe) : { k: parcours.findIndex(p => p.nom === choix.nom && p.usage === choix.usage) };
+    $('b-sentier').value = k; rouler(d);
+  };
+  $('b-sentier').onchange = () => { if (balade?.active) rouler(); };
 
   $('provenance').textContent = `Secteur de ${metres(L)} sur ${metres(H)}. ${meta.points_gardes.toLocaleString('fr-CA')} points affichés sur ${meta.points_hors_sol.toLocaleString('fr-CA')} hors de la surface du sol ; le relief vient de tous les points au sol des ${meta.points_source.toLocaleString('fr-CA')} points du levé. ${meta.crs}${meta.crs_declare ? '' : ' (supposé)'}.`;
 
