@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="fr" data-version="ef4d43dc2f">
+<html lang="fr" data-version="8c34debc2f">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sentiers Norcycle en 3D</title>
-<script type="application/json" id="versions">{"meta.json": "58f7a8feaf", "terrain.bin": "3f196cc635", "ombrage.png": "dbe540c401", "sentiers.json": "34d0653626", "barrieres.json": "4b9bea6fd2", "points": "bca4121bd2"}</script>
+<script type="application/json" id="versions">{"meta.json": "482c345e47", "terrain.bin": "90465b3654", "ombrage.png": "8603afee47", "nature.png": "4789b82fd5", "intensite.png": "d161bcd190", "sentiers.json": "7bd07d2b57", "barrieres.json": "f5c623c915", "points": "9122782eaa"}</script>
 <script>
 // Le navigateur peut garder une ancienne page : on demande au serveur si elle a changé, et on recharge une seule fois.
 fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.text() : '').then(html => {
@@ -16,7 +16,7 @@ fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.tex
 </script>
 <meta name="claude:search" content="Carte 3D des sentiers de vélo de montagne du club Norcycle à Sept-Îles, sur le relief et le nuage de points Lidar. On tourne, on zoome, on affiche les sentiers de vélo de montagne, de fatbike ou les deux, et on choisit un sentier pour voir son tracé et son profil d'altitude. Relief clair, points colorés par classe (sentier, route, bâtiment, végétation) et panneau bleu lac.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600&display=swap">
-<link rel="stylesheet" href="style.css?v=e3a8cbba9c">
+<link rel="stylesheet" href="style.css?v=798a987319">
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
 "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}
@@ -40,45 +40,52 @@ fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.tex
     <button id="ouvrir-droits" aria-haspopup="dialog">Carte des droits fonciers</button>
     <div id="liste-vtt" class="liste" role="group" aria-labelledby="titre-vtt"><h2 id="titre-vtt">Vélo de montagne</h2></div>
     <div id="liste-fatbike" class="liste" role="group" aria-labelledby="titre-fatbike"><h2 id="titre-fatbike">Fatbike</h2></div>
-    <fieldset>
-      <legend>Afficher</legend>
-      <label><input type="checkbox" id="voir-points" checked> Points Lidar</label>
-      <div id="bloc-classes">
-        <div id="classes" role="group" aria-label="Classes de points"></div>
-        <button id="arbres">Retirer les arbres</button>
-      </div>
+    <fieldset class="section">
+      <legend>Repères</legend>
       <label><input type="checkbox" id="voir-route" checked> <span class="voie route">Routes</span></label>
       <label><input type="checkbox" id="voir-secondaire" checked> <span class="voie secondaire">Chemins secondaires</span></label>
       <label><input type="checkbox" id="voir-autre" checked> <span class="voie autre">Autres chemins</span></label>
       <label><input type="checkbox" id="voir-barrieres" checked> Barrières <i class="barriere" aria-hidden="true"></i></label>
       <label><input type="checkbox" id="voir-sens" checked> Flèches des sens uniques</label>
       <label><input type="checkbox" id="voir-noms" checked> Noms des sentiers</label>
-      <label><input type="checkbox" id="voir-courbes"> Courbes de niveau (5 m)</label>
     </fieldset>
-    <label class="champ">Couleur du sol
-      <select id="mode-sol">
-        <option value="4">Classes : sol et eau</option>
-        <option value="0">Relief ombré</option>
-        <option value="1">Altitude</option>
-        <option value="2">Pente</option>
-        <option value="3">Sol mesuré ou interpolé</option>
-      </select></label>
-    <p id="echelle" hidden></p>
-    <label class="champ">Couleur des points
-      <select id="mode-points">
-        <option value="3">Classes</option>
-        <option value="0">Hauteur au-dessus du sol</option>
-        <option value="1">Altitude</option>
-        <option value="2">Intensité du retour</option>
-      </select></label>
-    <label class="champ">Quantité de points
-      <select id="densite"><option value="1">Légère</option><option value="2">Moyenne</option><option value="3">Complète</option></select></label>
-    <label class="champ">Relief amplifié <output id="ex-valeur">1×</output>
-      <input type="range" id="ex" min="1" max="3" step="0.5" value="1"></label>
+    <fieldset class="section">
+      <legend>Sol</legend>
+      <label class="champ">Couleur
+        <select id="mode-sol">
+          <option value="4">Classes</option>
+          <option value="0">Relief ombré</option>
+          <option value="1">Altitude</option>
+          <option value="2">Pente</option>
+          <option value="3">Sol mesuré ou interpolé</option>
+        </select></label>
+      <p id="echelle" hidden></p>
+      <div id="surfaces" class="classes" role="group" aria-label="Classes de la surface"></div>
+      <label><input type="checkbox" id="voir-courbes"> Courbes de niveau (5 m)</label>
+      <label class="champ">Relief amplifié <output id="ex-valeur">1×</output>
+        <input type="range" id="ex" min="1" max="3" step="0.5" value="1"></label>
+    </fieldset>
+    <fieldset class="section">
+      <legend>Points</legend>
+      <label><input type="checkbox" id="voir-points" checked> Points Lidar</label>
+      <label class="champ">Couleur
+        <select id="mode-points">
+          <option value="3">Classes</option>
+          <option value="0">Hauteur au-dessus du sol</option>
+          <option value="1">Altitude</option>
+          <option value="2">Intensité du retour</option>
+        </select></label>
+      <div id="bloc-classes">
+        <div id="classes" class="classes" role="group" aria-label="Classes de points"></div>
+        <button id="arbres">Retirer les arbres</button>
+      </div>
+      <label class="champ">Quantité
+        <select id="densite"><option value="1">Légère</option><option value="2">Moyenne</option><option value="3">Complète</option></select></label>
+    </fieldset>
     <footer>
       <p id="provenance"></p>
       <p>Lidar : © Gouvernement du Québec, <a href="https://creativecommons.org/licenses/by/4.0/deed.fr">CC BY 4.0</a>, données reclassées et allégées.
-      Classement par règles et cartes, sans vérification sur le terrain ; là où le Lidar ne montre pas un sentier, ses points sont choisis d'après le GPS. Le nombre à côté d'une classe compte tous les points du levé.
+      Classement par règles et cartes, sans vérification sur le terrain ; là où le Lidar ne montre pas un sentier, sa place est choisie d'après le GPS. Le nombre à côté d'une classe compte tous les points du levé.
       Tracés : © <a href="https://www.openstreetmap.org/copyright">contributeurs OpenStreetMap</a>, ODbL ; Samuel Austin pour les données GPS des sentiers et des barrières. Ils peuvent s'écarter de quelques mètres du vrai sentier. Niveaux de difficulté d'été : <a href="https://www.trailforks.com/region/sentiers-du-club-norcycle/">Trailforks</a> et panneau du club.</p>
       <p>Fatbike : Oupelaï et quelques raccords sont relevés sur la <a href="https://norcycle.myshopify.com/pages/etat-des-sentiers">carte d'hiver du club</a>, qui donne aussi l'état des sentiers. Écart possible : 15 m.</p>
     </footer>
@@ -116,6 +123,6 @@ fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.tex
   d.onclick = e => { if (e.target === d) d.close(); };
 }
 </script>
-<script type="module" src="app.js?v=10be11361a"></script>
+<script type="module" src="app.js?v=e10f3a9a10"></script>
 </body>
 </html>

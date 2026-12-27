@@ -6,8 +6,10 @@ Usage : python outils/preparer.py TUILE.laz [TUILE.laz ...] --sortie docs/donnee
 Produit, à partir des vrais points seulement :
   meta.json       emprise, quantification, liste des blocs, provenance
   terrain.bin     altitudes du sol (uint16, cm au-dessus de alt_min), 65535 = pas de mesure
-  ombrage.png     R = relief ombré à 1 m, V = eau, B = sol interpolé
-  points/*.bin    points au-dessus du sol, de route et de sentier, avec leur classe, par bloc et niveau de détail
+  ombrage.png     R = relief ombré à 1 m, V = distance au bord de l'eau, B = sol interpolé
+  intensite.png   intensité du retour au sol, lissée, à 2 m
+  nature.png      distance au bord des sentiers (R), des routes (V) et des pistes de ski (B), à 1 m
+  points/*.bin    points au-dessus du sol, avec leur classe, par bloc et niveau de détail
   sentiers.json   chemins OpenStreetMap et sentiers de fatbike posés sur le sol Lidar
   barrieres.json  barrières posées sur le sol Lidar
 """
@@ -21,12 +23,13 @@ import numpy as np
 from PIL import Image
 from pyproj import CRS, Transformer
 from scipy import ndimage
+from scipy.spatial import cKDTree
 
 BRUIT = (7, 18)
-SOL, BATIMENT, EAU, ROUTE, SENTIER = 2, 6, 9, 11, 64
+SOL, BATIMENT, EAU, ROUTE, SENTIER, SKI = 2, 6, 9, 11, 64, 65
 VEGETATION = (3, 4, 5)
-SURFACE = (SOL, EAU, ROUTE, SENTIER)     # classes qui forment le terrain
-ENTIERES = (BATIMENT, ROUTE, SENTIER)    # classes gardées sans échantillonnage, dès le premier niveau de détail
+SURFACE = (SOL, EAU, ROUTE, SENTIER, SKI)     # classes qui forment le terrain
+ENTIERES = (BATIMENT,)       # classes gardées sans échantillonnage, dès le premier niveau de détail
 VIDE = 65535
 # Sentiers de marche : Sentier à Jo, puis Sentier du belvédère abandonné et son pont
 EXCLUS = {793635172, 919968120, 919968121, 919968122}
@@ -117,17 +120,21 @@ def lire_tuiles(fichiers, epsg_defaut, morceau):
 
 
 def faire_terrain(lire, largeur, hauteur):
-    somme, nombre, eau = (np.zeros(largeur * hauteur) for _ in range(3))
+    somme, nombre, eau, intensites = (np.zeros(largeur * hauteur) for _ in range(4))
+    vues = {c: np.zeros(largeur * hauteur, bool) for c in (SENTIER, ROUTE, SKI)}
     classes = np.zeros(256, dtype=np.int64)
-    for x, y, z, classe, _ in lire():
+    for x, y, z, classe, intensite in lire():
         classes += np.bincount(classe, minlength=256)
         sol = np.isin(classe, SURFACE)
         i = np.clip(x[sol].astype(int), 0, largeur - 1) + largeur * np.clip(y[sol].astype(int), 0, hauteur - 1)
         somme += np.bincount(i, z[sol], largeur * hauteur)
         nombre += np.bincount(i, minlength=largeur * hauteur)
         eau += np.bincount(i, classe[sol] == EAU, largeur * hauteur)
+        intensites += np.bincount(i, intensite[sol], largeur * hauteur)
+        for c, vue in vues.items():
+            vue[i[classe[sol] == c]] = True
     if not nombre.any():
-        raise SystemExit("Aucun point au sol (classes 2, 9, 11 ou 64) : terrain impossible à construire.")
+        raise SystemExit("Aucun point au sol (classes 2, 9, 11, 64 ou 65) : terrain impossible à construire.")
     forme = (hauteur, largeur)
     mesure = (nombre > 0).reshape(forme)
     mnt = np.where(mesure, (somme / np.maximum(nombre, 1)).reshape(forme), np.nan)
@@ -136,20 +143,74 @@ def faire_terrain(lire, largeur, hauteur):
     # l'eau calme renvoie peu de points : une cellule sans mesure prend la nature de la plus
     # proche mesurée, et un grand trou n'est comblé que sur l'eau, qui est plate
     eau = ndimage.median_filter(eau[py, px], 5)
-    return combler(mnt), mesure, (distance > TROU_MAX) & ~eau, eau, classes
+    intensites = np.where(mesure, (intensites / np.maximum(nombre, 1)).reshape(forme), 0)
+    return (combler(mnt), mesure, (distance > TROU_MAX) & ~eau, eau, classes, eclairer(intensites, mesure & ~eau),
+            {c: v.reshape(forme) for c, v in vues.items()})
+
+
+def eclairer(intensite, mesure):
+    """Intensité du sol entre 0 et 1, lissée ; 0,5 loin de toute mesure."""
+    if not mesure.any():
+        return np.full(mesure.shape, .5)
+    bas, haut = np.percentile(intensite[mesure], (2, 98))
+    v = np.where(mesure, np.clip((intensite - bas) / max(haut - bas, 1), 0, 1), 0)
+    poids = ndimage.gaussian_filter(mesure.astype(float), 1.2)
+    return np.where(poids > .02, ndimage.gaussian_filter(v, 1.2) / np.maximum(poids, .02), .5)
+
+
+def coder(distance):
+    """Distance signée au bord (m, négative dedans) sur un octet : 24 niveaux par mètre, plus de 128 dedans."""
+    return np.clip(128 - distance * 24, 0, 255).astype("u1")
+
+
+def bord(masque):
+    """Distance signée au bord d'un masque à 1 m."""
+    if not masque.any():
+        return np.full(masque.shape, 99.)
+    if masque.all():
+        return np.full(masque.shape, -99.)
+    d = ndimage.distance_transform_edt(~masque) - ndimage.distance_transform_edt(masque)
+    return ndimage.gaussian_filter(d, .8)
+
+
+def bande(vue):
+    """Zone continue faite des cellules où une classe a au moins un point."""
+    plein = ndimage.binary_closing(np.pad(vue, 6), np.ones((3, 3)), iterations=3)[6:-6, 6:-6]
+    return ndimage.binary_opening(plein)
+
+
+def bord_axes(source, emprise, forme):
+    """Distance signée au bord des sentiers, d'après leurs axes et leurs largeurs : plus net que les points à 1 m."""
+    points, demi = [], []
+    for a in json.loads(source.read_text())["axes"]:
+        p = np.array(a["ligne"], float)
+        s = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p, axis=0).T))])
+        t = np.arange(0, s[-1] + .2, .2)
+        points.append(np.stack([np.interp(t, s, p[:, 0]) - emprise[0], emprise[1] - np.interp(t, s, p[:, 1])], 1))
+        demi.append(np.full(len(t), max(a["largeur"], 1.2) / 2))
+    points, demi = np.concatenate(points), np.concatenate(demi)
+    h, l = forme
+    pres = np.zeros(forme, bool)
+    dedans = (points[:, 0] >= 0) & (points[:, 0] < l) & (points[:, 1] >= 0) & (points[:, 1] < h)
+    pres[points[dedans, 1].astype(int), points[dedans, 0].astype(int)] = True
+    y, x = np.nonzero(ndimage.binary_dilation(pres, np.ones((3, 3)), iterations=7))
+    d, i = cKDTree(points).query(np.stack([x + .5, y + .5], 1), k=12)
+    sortie = np.full(forme, 99.)
+    sortie[y, x] = (d - demi[i]).min(1)
+    return sortie
 
 
 def ecrire_points(lire, mnt, meta, dossier, budget):
     """Garde environ `budget` points hors de la surface, choisis au hasard, en blocs et en niveaux.
 
-    Bâtiments, routes et sentiers sont gardés en entier."""
+    Les bâtiments sont gardés en entier."""
     hauteur, largeur = mnt.shape
     alea = np.random.default_rng(29)
     colonnes = int(np.ceil(largeur / BLOC))
     alt = meta["alt_min"]
     morceaux = []
     for x, y, z, classe, intensite in lire():
-        g = (classe != SOL) & (classe != EAU)
+        g = ~np.isin(classe, SURFACE)
         x, y, z, intensite, classe = x[g], y[g], z[g], intensite[g], classe[g]
         h = z - echantillon(mnt, x, y)
         g = (h >= HAUT_MIN) | np.isin(classe, VEGETATION + ENTIERES)
@@ -165,7 +226,7 @@ def ecrire_points(lire, mnt, meta, dossier, budget):
         t["z"] = np.clip((z - alt) * 100, 0, 65535)
         t["h"] = np.clip(np.round(h * 5), 0, 255)   # pas de 20 cm
         t["i"] = intensite
-        t["c"] = np.where(classe <= SENTIER, classe, 1)
+        t["c"] = np.where(classe <= BATIMENT, classe, 1)
         morceaux.append(t)
     t = np.concatenate(morceaux)
     hors_sol = len(t)
@@ -248,7 +309,8 @@ def orienter(ligne, sens):
     if sens == "horaire":
         ok = np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y) > 0
     else:
-        est, sud = {"nord-ouest": (-1, -1), "nord-est": (1, -1), "sud-ouest": (-1, 1), "sud-est": (1, 1)}[sens]
+        est, sud = {"nord-ouest": (-1, -1), "nord-est": (1, -1), "sud-ouest": (-1, 1), "sud-est": (1, 1),
+                    "nord": (0, -1), "sud": (0, 1), "ouest": (-1, 0), "est": (1, 0)}[sens]
         ok = (x[-1] - x[0]) * est + (y[-1] - y[0]) * sud > 0
     return ligne if ok else ligne[::-1]
 
@@ -360,6 +422,7 @@ def main(args=None):
     a.add_argument("--gps", type=Path, default=Path(__file__).parent.parent / "sources/sentiers-gps.json")
     a.add_argument("--sens", type=Path, default=Path(__file__).parent.parent / "sources/sens-uniques.json")
     a.add_argument("--barrieres", type=Path, default=Path(__file__).parent.parent / "sources/barrieres.json")
+    a.add_argument("--axes", type=Path, default=Path(__file__).parent.parent / "sources/axes-sentiers.json")
     a.add_argument("--points", type=int, default=6_000_000, help="nombre maximal de points gardés")
     a.add_argument("--epsg", type=int, default=2948, help="utilisé si le fichier LAZ ne déclare rien")
     a = a.parse_args(args)
@@ -369,7 +432,7 @@ def main(args=None):
     ouest, nord, largeur, hauteur = emprise
     print(f"{len(fichiers)} tuile(s), {total:,} points, {largeur} x {hauteur} m, {crs.name}"
           + ("" if declare else " (supposé, absent des fichiers)"))
-    mnt, mesure, vide, eau, classes = faire_terrain(lire, largeur, hauteur)
+    mnt, mesure, vide, eau, classes, intensite, vues = faire_terrain(lire, largeur, hauteur)
     print("Points par classe :", {i: int(n) for i, n in enumerate(classes) if n})
     print(f"Sol mesuré sur {mesure.mean():.0%} des cellules de 1 m, vide sur {vide.mean():.1%}")
 
@@ -385,8 +448,14 @@ def main(args=None):
     trous = trous[:-1, :-1] | trous[1:, :-1] | trous[:-1, 1:] | trous[1:, 1:]
     z = np.where(trous, VIDE, np.clip(np.round((coins - alt_min) * 100), 0, VIDE - 1)).astype("<u2")
     (a.sortie / "terrain.bin").write_bytes(z[::PAS, ::PAS].tobytes())
-    Image.fromarray(np.dstack([(ombrer(mnt) * 255).astype("u1"), eau.astype("u1") * 255,
+    Image.fromarray(np.dstack([(ombrer(mnt) * 255).astype("u1"), coder(bord(eau)),
                                (~mesure).astype("u1") * 255])).save(a.sortie / "ombrage.png")
+    Image.fromarray((intensite * 255).astype("u1")).reduce(2).save(a.sortie / "intensite.png")
+    # sans sentier classé dans les tuiles, pas de sentier sur la surface
+    axes = a.axes and a.axes.exists() and vues[SENTIER].any()
+    sentier = bord_axes(a.axes, emprise, mnt.shape) if axes else bord(vues[SENTIER])
+    Image.fromarray(np.dstack([coder(sentier), coder(bord(bande(vues[ROUTE]))), coder(bord(bande(vues[SKI])))])
+                    ).save(a.sortie / "nature.png")
 
     meta = {"ouest": ouest, "nord": nord, "largeur": largeur, "hauteur": hauteur, "pas": PAS, "bloc": BLOC,
             "alt_min": alt_min, "alt": [round(float(v), 2) for v in (mnt[~vide].min(), mnt[~vide].max())],

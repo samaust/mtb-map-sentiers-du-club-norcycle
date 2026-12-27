@@ -9,9 +9,9 @@ const VIDE = 65535;
 const COULEURS = { 1: '#2fa84f', 2: '#2f78e0', 3: '#15171a' };
 const NIVEAUX = { 1: 'Facile', 2: 'Intermédiaire', 3: 'Difficile' };
 const GENRES = { vtt: 'Vélo de montagne', oui: 'Fatbike, suit un sentier d\'été', 'en partie': 'Fatbike, suit en partie des sentiers d\'été', non: 'Fatbike, hiver seulement' };
-// classes des points : codes LAS, couleur. Les points au sol et l'eau forment la surface.
-const VEGETATION = [5, 4, 3], SOL = '#b98d5c', EAU = '#3d92dc';
-const CLASSES = [[64, 'Sentier de vélo', '#ffe14a'], [11, 'Route ou chemin', '#f1efe9'], [6, 'Bâtiment', '#ff4a3d'],
+// classes : codes LAS, couleur. Le sol, l'eau, les sentiers, les routes et les pistes de ski forment la surface ; le reste est en points.
+const VOIES = [64, 11, 65], VEGETATION = [5, 4, 3], SOL = '#b98d5c', EAU = '#3d92dc';
+const CLASSES = [[64, 'Sentier de vélo', '#ffe14a'], [11, 'Route ou chemin', '#f1efe9'], [65, 'Piste de ski de fond', '#f07cc8'], [6, 'Bâtiment', '#ff4a3d'],
   [5, 'Végétation, plus de 5 m', '#1f8a4c'], [4, 'Végétation, 2 à 5 m', '#58b84e'], [3, 'Végétation, 0,3 à 2 m', '#a9d67a'],
   [1, 'Non classé', '#8f929c']].map(([code, nom, couleur]) => ({ code, nom, couleur }));
 const etroit = matchMedia('(max-width:820px)');
@@ -35,15 +35,15 @@ async function lire(nom, suivi) {
 }
 
 async function demarrer() {
-  let meta, hauteurs, sentiers, barrieres, ombrage;
+  let meta, hauteurs, sentiers, barrieres, ombrage, nature, intensite;
   try {
     meta = await (await lire('meta.json')).json();
     const total = (meta.largeur / meta.pas + 1) * (meta.hauteur / meta.pas + 1) * 2;
-    [hauteurs, sentiers, barrieres, ombrage] = await Promise.all([
+    [hauteurs, sentiers, barrieres, ombrage, nature, intensite] = await Promise.all([
       lire('terrain.bin', n => dire(`Chargement du relief… ${Math.round(100 * n / total)} %`)).then(b => new Uint16Array(b)),
       lire('sentiers.json').then(r => r.json()),
       lire('barrieres.json').then(r => r.json()),
-      new THREE.TextureLoader().loadAsync(adresse('ombrage.png'))]);
+      ...['ombrage.png', 'nature.png', 'intensite.png'].map(n => new THREE.TextureLoader().loadAsync(adresse(n)))]);
   } catch (e) {
     console.error(e);
     return dire("Les données Lidar n'ont pas pu être chargées. Le README explique comment les préparer.");
@@ -75,31 +75,48 @@ async function demarrer() {
     return ((a * (1 - p) + b * p) * (1 - q) + (c * (1 - p) + d * p) * q) / 100;
   }
 
-  ombrage.colorSpace = THREE.NoColorSpace;
-  ombrage.anisotropy = rendu.capabilities.getMaxAnisotropy();
+  for (const t of [ombrage, nature, intensite]) { t.colorSpace = THREE.NoColorSpace; t.anisotropy = rendu.capabilities.getMaxAnisotropy(); }
+  // couleur par code LAS, pour la surface et les points ; w = 0 : classe cachée
+  const teintes = Array.from({ length: 66 }, () => new THREE.Vector4(.56, .57, .61, 1));
   const rampe = `
     vec3 rampe(float t){
       t=clamp(t,0.,1.);
       vec3 a=vec3(.16,.35,.42),b=vec3(.36,.60,.52),c=vec3(.87,.82,.56),d=vec3(.80,.47,.29),e=vec3(.97,.95,.92);
       return t<.25?mix(a,b,t*4.):t<.5?mix(b,c,t*4.-1.):t<.75?mix(c,d,t*4.-2.):mix(d,e,t*4.-3.);
     }`;
-  const uSol = { ombre: { value: ombrage }, mode: { value: 0 }, courbes: { value: 0 }, taille: { value: new THREE.Vector2(L, H) },
+  const uSol = { ombre: { value: ombrage }, nature: { value: nature }, intensite: { value: intensite }, classes: { value: teintes }, mode: { value: 0 }, courbes: { value: 0 }, taille: { value: new THREE.Vector2(L, H) },
     alt: { value: new THREE.Vector2(...amplitude) }, base: { value: meta.alt_min } };
   const matSol = new THREE.ShaderMaterial({
     uniforms: uSol, side: THREE.DoubleSide,
     vertexShader: `attribute float pente; varying vec3 p; varying float s;
-      void main(){ p=position; s=pente; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-    fragmentShader: `uniform sampler2D ombre; uniform int mode; uniform float courbes,base; uniform vec2 taille,alt; varying vec3 p; varying float s; ${rampe}
+      varying float loin;
+      void main(){ p=position; s=pente; vec4 m=modelViewMatrix*vec4(position,1.); loin=-m.z; gl_Position=projectionMatrix*m; }`,
+    fragmentShader: `uniform sampler2D ombre,nature,intensite; uniform vec4 classes[66]; varying float loin; uniform int mode; uniform float courbes,base; uniform vec2 taille,alt; varying vec3 p; varying float s; ${rampe}
+      float h(vec2 q){ q=fract(q*vec2(.1031,.1030)); float k=dot(q,q.yx+33.33); q+=k; return fract((q.x+q.y)*q.x*7.13); }
+      float bruit(vec2 q){ vec2 i=floor(q),f=fract(q); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
+      // d : distance au bord d'une zone, plus de .502 dedans ; bord net à toutes les échelles
+      float dans(float d){ float w=max(fwidth(d)*.7,.004); return smoothstep(.502-w,.502+w,d); }
       void main(){
         vec2 uv=vec2(p.x/taille.x+.5,.5-p.z/taille.y);
         vec3 o=texture2D(ombre,uv).rgb;
+        o.g=dans(o.g);
         vec3 c=mix(vec3(.60,.62,.58),vec3(.95,.94,.90),clamp((p.y-alt.x)/(alt.y-alt.x)*1.4+.45,0.,1.));
         if(mode==1) c=rampe((p.y-alt.x)/(alt.y-alt.x));
         if(mode==2) c=rampe(s/100.);
         if(mode==3) c=mix(vec3(.93),vec3(.93,.45,.24),o.b);
         c*=.30+.85*o.r;
         if(mode==0||mode==1) c=mix(c,vec3(.27,.50,.58)*(.55+.55*o.r),o.g);
-        if(mode==4) c=mix(vec3(.725,.553,.361),vec3(.239,.573,.863),o.g)*(.45+.70*o.r);
+        // voies toujours calculées : fwidth n'est pas défini dans une branche
+        vec2 q=p.xz+taille*.5;
+        vec3 n=texture2D(nature,uv).rgb+(bruit(q*2.3)-.5)*.045;            // bords un peu irréguliers
+        vec3 voies=vec3(dans(n.r)*classes[64].a,dans(n.g)*classes[11].a,dans(n.b)*classes[65].a);
+        if(mode==4){
+          float grain=(bruit(q*9.)-.5)*.30*(1.-smoothstep(15.,60.,loin))+(bruit(q*1.7)-.5)*.22*(1.-smoothstep(80.,300.,loin));
+          c=vec3(.725,.553,.361)*(.80+.35*texture2D(intensite,uv).r);
+          c=mix(c,classes[65].rgb,voies.b); c=mix(c,classes[11].rgb,voies.g);
+          c=mix(c,vec3(.239,.573,.863),o.g*(1.-voies.r)); c=mix(c,classes[64].rgb,voies.r);
+          c*=(1.+grain*(1.-o.g*.8))*(.45+.70*o.r);
+        }
         if(courbes>.5){
           float a=(p.y+base)/5., d=abs(fract(a-.5)-.5)/max(fwidth(a),1e-5);
           bool maitre=abs(mod(floor(a+.5),5.))<.5;
@@ -244,22 +261,17 @@ async function demarrer() {
   reperes.sort((a, b) => b.longueur - a.longueur);
 
   /* ---------- points ---------- */
-  const teintes = Array.from({ length: 65 }, () => new THREE.Vector4(.56, .57, .61, 1));   // par code LAS ; w = 0 : classe cachée
   const uPoints = { classes: { value: teintes }, mode: { value: 0 }, echelle: { value: 1 }, grain: { value: 1 }, alt: { value: new THREE.Vector2(...amplitude) } };
   const matPoints = new THREE.ShaderMaterial({
     uniforms: uPoints, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc,
-    vertexShader: `attribute vec2 infos; attribute float classe; uniform vec4 classes[65]; uniform int mode; uniform float echelle,grain; uniform vec2 alt; varying vec3 c; ${rampe}
+    vertexShader: `attribute vec2 infos; attribute float classe; uniform vec4 classes[66]; uniform int mode; uniform float echelle,grain; uniform vec2 alt; varying vec3 c; ${rampe}
       void main(){
         int k=int(classe+.5);
         if(classes[k].a<.5){ gl_Position=vec4(2.,2.,2.,1.); gl_PointSize=1.; return; }
         float h=infos.x*.2;
         vec4 m=modelViewMatrix*vec4(position.xzy,1.);
         gl_Position=projectionMatrix*m;
-        bool auSol=k==64||k==11;
-        gl_PointSize=auSol?clamp(echelle*.55/-m.z,k==64?2.5:1.5,9.):clamp(echelle*grain/-m.z,1.5,16.);
-        // rapproché en profondeur : au-dessus de la surface du sol, et pour un sentier, visible sous les arbres
-        float r=k==64&&-m.z>40.?30.:1.5;
-        if(auSol&&-m.z>r+2.){ vec4 p=projectionMatrix*vec4(m.xyz*(1.+r/m.z),1.); gl_Position.z=p.z/p.w*gl_Position.w; }
+        gl_PointSize=clamp(echelle*grain/-m.z,1.5,16.);
         float t=clamp(h/16.,0.,1.);
         c=t<.5?mix(vec3(.13,.24,.18),vec3(.24,.44,.27),t*2.):mix(vec3(.24,.44,.27),vec3(.66,.77,.42),t*2.-1.);
         if(mode==1) c=rampe((position.z*.01-alt.x)/(alt.y-alt.x));
@@ -534,12 +546,14 @@ async function demarrer() {
   relier('voir-courbes', () => { uSol.courbes.value = +$('voir-courbes').checked; });
   const arbres = () => CLASSES.filter(c => c.case && VEGETATION.includes(c.code));
   function nommerArbres() { $('arbres').textContent = arbres().some(c => c.case.checked) ? 'Retirer les arbres' : 'Remettre les arbres'; }
+  // « Non classé » est caché au départ : surtout de la végétation basse. Dans des tuiles jamais reclassées, il contient tous les arbres et reste affiché.
+  const reclasse = VEGETATION.some(c => meta.classes[c]);
   for (const c of CLASSES.filter(c => meta.classes[c.code])) {
     const l = document.createElement('label'), i = document.createElement('i');
-    c.case = Object.assign(document.createElement('input'), { type: 'checkbox', checked: true, id: 'classe-' + c.code });
+    c.case = Object.assign(document.createElement('input'), { type: 'checkbox', checked: c.code !== 1 || !reclasse, id: 'classe-' + c.code });
     i.style.background = c.couleur;
     l.append(c.case, i, ...[['span', c.nom], ['small', compte(meta.classes[c.code])]].map(([b, t]) => Object.assign(document.createElement(b), { textContent: t })));
-    $('classes').append(l);
+    $(VOIES.includes(c.code) ? 'surfaces' : 'classes').append(l);
     relier(c.case.id, () => {
       const v = parseInt(c.couleur.slice(1), 16);
       teintes[c.code].set((v >> 16) / 255, (v >> 8 & 255) / 255, (v & 255) / 255, +c.case.checked);
@@ -557,6 +571,7 @@ async function demarrer() {
     const degrade = 'linear-gradient(90deg,#29596b,#5c9985,#ded18f 50%,#cc784a,#f7f2eb)';
     const bornes = [null, [`${Math.round(meta.alt[0])} m`, `${Math.round(meta.alt[1])} m`], ['0 %', '50 %', '100 % et plus'], ['Mesuré', 'Interpolé'], ['Sol', 'Eau']][m];
     e.hidden = !bornes;
+    $('surfaces').hidden = m !== 4;
     e.replaceChildren();
     if (!bornes) return;
     const barre = document.createElement('b'), texte = document.createElement('span');
