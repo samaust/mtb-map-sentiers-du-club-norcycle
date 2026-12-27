@@ -532,7 +532,7 @@ async function demarrer() {
     const z = trace.map(t => t.p[2]), milieu = (Math.min(...z) + Math.max(...z)) / 2;
     const demi = Math.max(8, (Math.max(...z) - Math.min(...z)) / 2 * 1.1), bas = milieu - demi, sommet = milieu + demi;
     const X = q => 46 + q / d * (l - 60), Y = a => h - 24 - (a - bas) / (sommet - bas) * (h - 34);
-    const unite = demi > 40 ? 20 : demi > 16 ? 10 : 5;
+    const unite = [5, 10, 20, 50].find(u => u / (sommet - bas) * (h - 34) >= 15) ?? 100;   // étiquettes jamais superposées
     let sv = '';
     for (let a = Math.ceil(bas / unite) * unite; a <= sommet; a += unite)
       sv += `<line class="regle" x1="46" x2="${l - 14}" y1="${Y(a)}" y2="${Y(a)}"/><text x="40" y="${Y(a) + 4}" text-anchor="end">${a} m</text>`;
@@ -587,6 +587,7 @@ async function demarrer() {
     const [t] = rayon.intersectObjects(reperes.filter(visible).map(s => s.trait), false);
     // un sentier caché derrière une colline ne se choisit pas
     if (t && !(p && t.distance > p.distanceTo(camera.position) + 25)) choisir(t.object.userData, false);
+    else if (pointe) { pointe = null; dessinerProfil(); }   // ailleurs : le sentier reste choisi, sans position
   });
 
   /* ---------- réglages ---------- */
