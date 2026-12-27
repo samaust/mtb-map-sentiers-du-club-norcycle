@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr" data-version="878a94b683">
+<html lang="fr" data-version="4771059c82">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -16,12 +16,12 @@ fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.tex
 </script>
 <meta name="claude:search" content="Carte 3D des sentiers de vélo de montagne du club Norcycle à Sept-Îles, sur le relief et le nuage de points Lidar. On tourne, on zoome, on affiche les sentiers de vélo de montagne, de fatbike ou les deux, et on choisit un sentier pour voir son tracé et son profil d'altitude. On peut aussi rouler sur un sentier, vu de derrière un cycliste, avec le profil comme barre de lecture. Relief clair, points colorés par classe (sentier, route, bâtiment, végétation) et panneau bleu lac.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600&display=swap">
-<link rel="stylesheet" href="style.css?v=a1ef5286b4">
+<link rel="stylesheet" href="style.css?v=b634d19b3c">
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
 "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}
 </script>
-<link rel="modulepreload" id="module-balade" href="balade.js?v=069c72d7e9">
+<link rel="modulepreload" id="module-balade" href="balade.js?v=ef9189da14">
 </head>
 <body>
 <main id="scene" aria-label="Vue 3D du secteur"><div id="noms" aria-hidden="true"></div><span id="ici" hidden>Vélo</span></main>
@@ -29,7 +29,7 @@ fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.tex
 <aside id="panneau">
   <header>
     <h1>Sentiers Norcycle</h1>
-    <button id="plier" aria-expanded="true" aria-controls="contenu">Réduire</button>
+    <button id="plier">Fermer</button>
   </header>
   <div id="contenu">
     <p id="etat" role="status">Chargement du relief…</p>
@@ -100,11 +100,11 @@ fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.tex
 </aside>
 
 <nav id="vues" aria-label="Vue">
+  <button id="b-derriere">Derrière le vélo</button>
   <button id="vue-ensemble">Ensemble</button>
   <button id="vue-dessus">Dessus</button>
   <button id="nord" title="Remettre le nord en haut"><span id="aiguille" aria-hidden="true">▲</span> Nord</button>
-  <button id="b-derriere">Derrière le vélo</button>
-  <button id="b-reglages">Réglages</button>
+  <button id="b-reglages" aria-expanded="true" aria-controls="panneau">Réglages</button>
   <output id="altitude"></output>
 </nav>
 
@@ -142,6 +142,6 @@ fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.tex
   d.onclick = e => { if (e.target === d) d.close(); };
 }
 </script>
-<script type="module" src="app.js?v=87739d8bff"></script>
+<script type="module" src="app.js?v=1b2c1530d8"></script>
 </body>
 </html>

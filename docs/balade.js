@@ -11,7 +11,7 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 export function creerBalade({ scene, camera, dom, L, H, sol, vraie, parcours, modeles, ombre, devant, demander, surChangement }) {
   const etat = { active: false, lecture: false, cycliste: V(), get recul() { return recul; } };
   let chemin = null, choix = -1, inverse = false, s = 0, vitesse = 5;
-  let cap = 0, ecartCap = 0, hauteurVue = .32, recul = 5.4, yLisse = null, dernier = null, tour = 0, roue = 0;
+  let cap = 0, nord = false, ecartCap = 0, hauteurVue = .32, recul = 5.4, yLisse = null, dernier = null, tour = 0, roue = 0;
   const monde = new THREE.Group();
   monde.visible = false;
   scene.add(monde);
@@ -192,12 +192,13 @@ export function creerBalade({ scene, camera, dom, L, H, sol, vraie, parcours, mo
     const vise = orientation(s - 2, s + 5);
     if (yLisse === null) { cap = vise; yLisse = etat.cycliste.y; }
     cap += ecart(vise - cap) * (1 - Math.exp(-dt * 2.6)); yLisse += (etat.cycliste.y - yLisse) * (dt ? 1 - Math.exp(-dt * 7) : 1);
-    const a = cap + ecartCap, cible = V(etat.cycliste.x, yLisse + 1.15, etat.cycliste.z), c = Math.cos(hauteurVue);
+    const a = (nord ? 0 : cap) + ecartCap, cible = V(etat.cycliste.x, yLisse + 1.15, etat.cycliste.z), c = Math.cos(hauteurVue);
     camera.position.set(cible.x - Math.sin(a) * c * recul, cible.y + Math.sin(hauteurVue) * recul, cible.z + Math.cos(a) * c * recul);
     const bas = sol(camera.position.x, camera.position.z) + .5;
     if (camera.position.y < bas) camera.position.y = bas;
     camera.lookAt(cible.x + Math.sin(a) * 1.5, cible.y + .15, cible.z - Math.cos(a) * 1.5);
     camera.updateMatrixWorld();
+    etat.azimut = -a;
     devant.copy(cible).applyMatrix4(camera.matrixWorldInverse);
     majCurseur();
     return etat.lecture;
@@ -264,7 +265,20 @@ export function creerBalade({ scene, camera, dom, L, H, sol, vraie, parcours, mo
   };
   const majVitesse = () => { vitesse = $('b-vitesse').value / 3.6; $('b-kmh').textContent = $('b-vitesse').value + ' km/h'; };
   $('b-vitesse').oninput = majVitesse; majVitesse();
-  $('b-derriere').onclick = () => { ecartCap = 0; hauteurVue = .32; recul = 5.4; demander(); };
+  // Vues : derrière le vélo, la caméra tourne avec lui ; pour les autres, le nord reste en haut et le vélo au centre.
+  function voir(vue) {
+    nord = vue !== 'derriere'; ecartCap = 0;
+    if (vue === 'derriere') { hauteurVue = .32; recul = 5.4; }
+    if (vue === 'ensemble') { hauteurVue = .64; recul = cadrer(parcours); }
+    if (vue === 'dessus') { hauteurVue = 1.5; recul = cadrer([parcours[choix]]); }
+    demander();
+  }
+  function cadrer(liste) {                       // recul pour voir des parcours en entier autour du vélo
+    let r = 0;
+    for (const { ligne: p } of liste) for (let k = 0; k < p.length; k += 2) r = Math.max(r, Math.hypot(p[k] / 10 - L / 2 - etat.cycliste.x, p[k + 1] / 10 - H / 2 - etat.cycliste.z));
+    return Math.max(25, 1.15 * r / Math.tan(camera.fov * Math.PI / 360) / Math.min(1, camera.aspect));
+  }
+  $('b-derriere').onclick = () => voir('derriere');
   addEventListener('keydown', e => {
     if (!etat.active) return;
     if (e.key === ' ' && !/BUTTON|SELECT|INPUT|SUMMARY/.test(e.target.tagName)) { e.preventDefault(); jouer(!etat.lecture); }
@@ -293,7 +307,7 @@ export function creerBalade({ scene, camera, dom, L, H, sol, vraie, parcours, mo
     choix = k;
     if (nouveau) { inverse = false; $('b-inverser').setAttribute('aria-pressed', false); s = 0; }
     chemin = tracer(parcours[k]);
-    s = Math.min(s, chemin.l); yLisse = null; ecartCap = 0;
+    s = Math.min(s, chemin.l); yLisse = null; ecartCap = 0; nord = false;
     etat.active = monde.visible = true;
     svg.setAttribute('aria-valuemax', Math.round(chemin.l));
     flecher(parcours[k].sens_unique); lieu(s, etat.cycliste);
@@ -310,5 +324,5 @@ export function creerBalade({ scene, camera, dom, L, H, sol, vraie, parcours, mo
   function reposer() { if (etat.active) { yLisse = null; flecher(parcours[choix].sens_unique); demander(); } }
   $('b-quitter').onclick = sortir;
   construireCycliste();
-  return Object.assign(etat, { avancer, entrer, sortir, reposer });
+  return Object.assign(etat, { avancer, entrer, sortir, reposer, voir });
 }

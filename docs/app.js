@@ -348,8 +348,10 @@ async function demarrer() {
     if (balade?.active) {
       const bouge = balade.avancer(t);
       plans();
+      const loin = balade.recul > 40;            // de loin, le cycliste et le sentier peint sont trop petits pour être vus
+      for (const [nom, g] of Object.entries(traits)) g.visible = loin && $('voir-' + nom).checked;
       rendu.render(scene, camera);
-      const loin = balade.recul > 40;            // de loin, le cycliste est trop petit pour être vu
+      $('aiguille').style.transform = `rotate(${balade.azimut}rad)`;
       $('ici').hidden = !loin;
       if (loin) {
         v.copy(balade.cycliste); v.y += 2; v.project(camera);
@@ -465,9 +467,10 @@ async function demarrer() {
   const OBLIQUE = new THREE.Vector3(0, .75, 1), DESSUS = new THREE.Vector3(0, 1, .001);
   const ensemble = () => reperes.some(visible) ? boiteDe(reperes.filter(visible))
     : new THREE.Box3(new THREE.Vector3(-L / 2, 0, -H / 2), new THREE.Vector3(L / 2, amplitude[1], H / 2));
-  $('vue-ensemble').onclick = () => aller(...cadrer(ensemble(), OBLIQUE));
-  $('vue-dessus').onclick = () => aller(...cadrer(choix ? boiteDe([choix]) : ensemble(), DESSUS));
+  $('vue-ensemble').onclick = () => balade?.active ? balade.voir('ensemble') : aller(...cadrer(ensemble(), OBLIQUE));
+  $('vue-dessus').onclick = () => balade?.active ? balade.voir('dessus') : aller(...cadrer(choix ? boiteDe([choix]) : ensemble(), DESSUS));
   $('nord').onclick = () => {
+    if (balade?.active) return balade.voir('nord');
     const d = camera.position.clone().sub(controles.target);
     aller(controles.target.clone(), controles.target.clone().add(new THREE.Vector3(0, d.y, Math.max(.01, Math.hypot(d.x, d.z)))));
   };
@@ -479,7 +482,8 @@ async function demarrer() {
   scene.add(curseur);
   function placerScene() {
     const bas = balade?.active ? $('barre') : choix && $('profil');
-    $('scene').style.bottom = bas ? innerHeight - bas.getBoundingClientRect().top + 'px' : '';
+    // la vue 3D et, sur un petit écran, les réglages s'arrêtent au-dessus du profil
+    document.body.style.setProperty('--bas', bas ? bas.offsetHeight + 'px' : '0px');
   }
   function choisir(s, voler) {
     if (choix) { choix.bord.material.color.set(choix.style[0]); choix.bord.material.linewidth = choix.style[1]; choix.bouton.setAttribute('aria-pressed', false); choix.nomEl.className = ''; }
@@ -495,7 +499,6 @@ async function demarrer() {
       $('p-chiffres').textContent = `${GENRES[s.usage === 'vtt' ? 'vtt' : s.ete]}${s.niveau == null ? '' : `, ${NIVEAUX[s.niveau].toLowerCase()}`}${s.sens_unique ? ', sens unique' : ''} : ${metres(s.longueur)}, montée ${s.montee} m et descente ${s.descente} m dans le sens ${s.sens_unique ? 'permis' : 'du tracé'}, de ${Math.round(Math.min(...z))} à ${Math.round(Math.max(...z))} m d'altitude`;
       dessinerProfil();
     }
-    // la vue 3D s'arrête au-dessus du profil
     placerScene();
     dimensionner();
     if (s) {
@@ -631,10 +634,10 @@ async function demarrer() {
   });
   function plier(oui) {
     $('panneau').classList.toggle('plie', oui);
-    $('plier').textContent = oui ? 'Ouvrir' : 'Réduire';
-    $('plier').setAttribute('aria-expanded', !oui);
+    $('b-reglages').setAttribute('aria-expanded', !oui);
   }
-  $('plier').onclick = () => plier(!$('panneau').classList.contains('plie'));
+  $('plier').onclick = () => { plier(true); $('b-reglages').focus(); };
+  $('b-reglages').onclick = () => plier(!$('panneau').classList.contains('plie'));
   plier(etroit.matches);
   etroit.addEventListener('change', () => plier(etroit.matches));
 
@@ -658,12 +661,12 @@ async function demarrer() {
   }
   function surChangement(oui) {
     if (oui && !avant) { avant = { position: camera.position.clone(), cible: controles.target.clone(), choix }; choisir(null); }
-    document.body.classList.toggle('en-balade', oui); document.body.classList.remove('reglages');
+    document.body.classList.toggle('en-balade', oui);
+    if (oui) { plier(false); $('contenu').scrollTop = 0; plier(etroit.matches); }   // un panneau caché ne défile pas
     vol = null; controles.enabled = !oui; curseur.visible = false; $('altitude').textContent = ''; $('ici').hidden = true;
     for (const [nom, g] of Object.entries(traits)) g.visible = !oui && $('voir-' + nom).checked;
     uSol.balade.value = uPoints.balade.value = +oui;
     for (const e of [...CLASSES.map(c => c.case), $('mode-sol')]) e?.dispatchEvent(new Event('input'));
-    if (oui) $('contenu').scrollTop = 0;
     camera.fov = oui ? 62 : 45;
     if (!oui) {
       Object.assign(camera, { near: 2, far: 15000 });
@@ -684,7 +687,6 @@ async function demarrer() {
   $('b-rouler').onclick = rouler;
   $('p-rouler').onclick = () => { $('b-sentier').value = parcours.findIndex(p => p.nom === choix.nom && p.usage === choix.usage); rouler(); };
   $('b-sentier').onchange = () => { if (balade?.active) rouler(); };
-  $('b-reglages').onclick = () => { document.body.classList.toggle('reglages'); plier(false); };
 
   $('provenance').textContent = `Secteur de ${metres(L)} sur ${metres(H)}. ${meta.points_gardes.toLocaleString('fr-CA')} points affichés sur ${meta.points_hors_sol.toLocaleString('fr-CA')} hors de la surface du sol ; le relief vient de tous les points au sol des ${meta.points_source.toLocaleString('fr-CA')} points du levé. ${meta.crs}${meta.crs_declare ? '' : ' (supposé)'}.`;
 
