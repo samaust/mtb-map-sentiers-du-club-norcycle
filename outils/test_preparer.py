@@ -164,6 +164,22 @@ def test_orienter():
     assert preparer.orienter([[0, 0], [5, 9]], "ouest") == [[5, 9], [0, 0]]
 
 
+def test_parcours(tmp_path):
+    ligne = lambda *x: [[1000 + v, 2000 - 10] for v in x]
+    axes = tmp_path / "axes.json"
+    axes.write_text(json.dumps({"axes": [{"nom": n, "largeur": 1.2, "ligne": l} for n, l in (
+        ("A", ligne(0, 30)), ("A", ligne(31, 60)),       # se touchent : un seul parcours
+        ("A", ligne(200, 260)), ("A", ligne(300, 310)),  # deuxième partie, puis un bout trop court
+        ("B", ligne(0, 50)), ("Inconnu", ligne(0, 90)))]}))
+    sens = tmp_path / "sens.json"
+    sens.write_text(json.dumps({"sentiers": [{"nom": "B", "usage": "fatbike", "sens": "ouest"}]}))
+    sentiers = [{"genre": "sentier", "nom": "A", "usage": "vtt"}, {"genre": "sentier", "nom": "B", "usage": "fatbike"}]
+    a1, a2, b = preparer.poser_parcours(axes, sens, sentiers, (1000, 2000))
+    assert (a1["nom"], a1["longueur"], a1["partie"], a2["partie"]) == ("A", 60, [1, 2], [2, 2])
+    assert a1["ligne"] == [0, 100, 300, 100, 310, 100, 600, 100]     # décimètres
+    assert b["sens_unique"] and b["ligne"] == [500, 100, 0, 100] and "partie" not in b
+
+
 def test_barrieres(donnees):
     s, _ = donnees
     (b,) = json.loads((s / "barrieres.json").read_text())
