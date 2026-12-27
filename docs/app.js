@@ -370,6 +370,10 @@ async function demarrer() {
     const bouge = controles.update();
     const s = sol(camera.position.x, camera.position.z) * monde.scale.y + 4;
     if (camera.position.y < s) camera.position.y = s;
+    if (curseur.visible) {                       // même taille à l'écran et posé sur le relief, même amplifié
+      curseur.position.y = hauteur * monde.scale.y;
+      curseur.scale.setScalar(camera.position.distanceTo(curseur.position) * .009);
+    }
     rendu.render(scene, camera);
     placerNoms();
     $('aiguille').style.transform = `rotate(${controles.getAzimuthalAngle()}rad)`;
@@ -404,6 +408,10 @@ async function demarrer() {
       const vue = $('voir-barrieres').checked && p.z < 1 && x > 0 && y > 0 && x < l && y < h && !toucher(camera.position, dir, loin - 12);
       b.el.style.visibility = vue ? 'visible' : 'hidden';
       if (vue) { pris.push([x - 12, y - 12, x + 12, y + 12]); b.el.style.transform = `translate(${x - 12}px,${y - 12}px)`; }
+    }
+    if (curseur.visible) {                       // un nom ne cache pas le point choisi sur le profil
+      const p = v.copy(curseur.position).project(camera), x = (p.x + 1) / 2 * l, y = (1 - p.y) / 2 * h;
+      pris.push([x - 14, y - 14, x + 14, y + 14]);
     }
     const montrer = $('voir-noms').checked;
     for (const s of choix ? [choix, ...reperes.filter(r => r !== choix)] : reperes) {
@@ -476,9 +484,13 @@ async function demarrer() {
   };
 
   /* ---------- sentier choisi et profil ---------- */
-  let choix = null;
+  let choix = null, pointe = null;               // point du profil choisi, gardé après le relâchement
   const curseur = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({ color: '#ff7a3c', depthTest: false }));
   curseur.renderOrder = 7; curseur.visible = false;
+  let hauteur = 0;                               // du curseur, sans l'amplification du relief
+  const contour = new THREE.Mesh(curseur.geometry, new THREE.MeshBasicMaterial({ color: '#fff', depthTest: false }));
+  contour.scale.setScalar(1.4); contour.renderOrder = 6;
+  curseur.add(contour);
   scene.add(curseur);
   function placerScene() {
     const bas = balade?.active ? $('barre') : choix && $('profil');
@@ -487,7 +499,8 @@ async function demarrer() {
   }
   function choisir(s, voler) {
     if (choix) { choix.bord.material.color.set(choix.style[0]); choix.bord.material.linewidth = choix.style[1]; choix.bouton.setAttribute('aria-pressed', false); choix.nomEl.className = ''; }
-    choix = s; curseur.visible = false;
+    if (s !== choix) pointe = null;
+    choix = s;
     $('profil').hidden = !s;
     if (s) {
       s.bord.material.color.set('#ff7a3c'); s.bord.material.linewidth = 10;
@@ -507,6 +520,7 @@ async function demarrer() {
     demander();
   }
   let trace = [];
+  const decrire = t => `${metres(t.d)} : ${t.p[2].toFixed(1).replace('.', ',')} m d'altitude`;
   function dessinerProfil() {
     const svg = $('p-svg'), l = svg.clientWidth, h = svg.clientHeight;
     if (!choix || !l) return;
@@ -528,18 +542,23 @@ async function demarrer() {
     });
     sv += `<text x="46" y="${h - 6}">0</text><text x="${l - 14}" y="${h - 6}" text-anchor="end">${metres(d)}</text><line class="curseur" y1="6" y2="${h - 24}" visibility="hidden"/>`;
     svg.innerHTML = sv;
-    svg.onpointermove = e => {
-      const q = (e.clientX - svg.getBoundingClientRect().left - 46) / (l - 60) * d;
-      const t = trace.reduce((a, b) => Math.abs(b.d - q) < Math.abs(a.d - q) ? b : a);
+    const montrer = t => {
       const c = svg.querySelector('.curseur');
-      c.setAttribute('x1', X(t.d)); c.setAttribute('x2', X(t.d)); c.setAttribute('visibility', 'visible');
-      curseur.position.set(...versMonde(t.p, 2)); curseur.position.y *= monde.scale.y;
-      curseur.scale.setScalar(camera.position.distanceTo(curseur.position) * .009);
-      curseur.visible = true;
-      $('altitude').textContent = `${metres(t.d)} : ${t.p[2].toFixed(1).replace('.', ',')} m d'altitude`;
+      c.setAttribute('visibility', t ? 'visible' : 'hidden');
+      if (t) { c.setAttribute('x1', X(t.d)); c.setAttribute('x2', X(t.d)); curseur.position.set(...versMonde(t.p, 2)); hauteur = curseur.position.y; }
+      curseur.visible = !!t;
+      $('altitude').textContent = t ? decrire(t) : '';
       demander();
     };
-    svg.onpointerleave = () => { curseur.visible = false; svg.querySelector('.curseur')?.setAttribute('visibility', 'hidden'); demander(); };
+    const lire = e => {
+      const q = (e.clientX - svg.getBoundingClientRect().left - 46) / (l - 60) * d;
+      return trace.reduce((a, b) => Math.abs(b.d - q) < Math.abs(a.d - q) ? b : a);
+    };
+    svg.onpointerdown = e => { svg.setPointerCapture(e.pointerId); montrer(pointe = lire(e)); };
+    // une souris qui survole montre un point de passage tant qu'aucun n'est choisi
+    svg.onpointermove = e => { if (e.buttons) montrer(pointe = lire(e)); else if (!pointe) montrer(lire(e)); };
+    svg.onpointerleave = () => montrer(pointe);
+    montrer(pointe);
   }
   new ResizeObserver(() => {
     dessinerProfil();
@@ -560,7 +579,7 @@ async function demarrer() {
   rendu.domElement.addEventListener('pointermove', e => {
     if (e.buttons || e.pointerType === 'touch' || balade?.active) return;
     const p = viser(e);
-    $('altitude').textContent = p ? `Sol à ${(p.y / monde.scale.y + meta.alt_min).toFixed(1).replace('.', ',')} m d'altitude` : '';
+    $('altitude').textContent = p ? `Sol à ${(p.y / monde.scale.y + meta.alt_min).toFixed(1).replace('.', ',')} m d'altitude` : pointe ? decrire(pointe) : '';
   });
   rendu.domElement.addEventListener('click', e => {
     if (balade?.active || !depart || Math.hypot(e.clientX - depart[0], e.clientY - depart[1]) > 5) return;
@@ -660,7 +679,7 @@ async function demarrer() {
       ombre: uSol.velo.value, devant: uPoints.devant.value, surChangement });
   }
   function surChangement(oui) {
-    if (oui && !avant) { avant = { position: camera.position.clone(), cible: controles.target.clone(), choix }; choisir(null); }
+    if (oui && !avant) { avant = { position: camera.position.clone(), cible: controles.target.clone(), choix, pointe }; choisir(null); }
     document.body.classList.toggle('en-balade', oui);
     if (oui) { plier(false); $('contenu').scrollTop = 0; plier(etroit.matches); }   // un panneau caché ne défile pas
     vol = null; controles.enabled = !oui; curseur.visible = false; $('altitude').textContent = ''; $('ici').hidden = true;
@@ -671,21 +690,41 @@ async function demarrer() {
     if (!oui) {
       Object.assign(camera, { near: 2, far: 15000 });
       camera.position.copy(avant.position); controles.target.copy(avant.cible);
-      const c = avant.choix; avant = null;
-      if (c) choisir(c, false);
+      const { choix: c, pointe: m } = avant; avant = null;
+      if (c) { choisir(c, false); pointe = m; dessinerProfil(); }
     }
     placerScene(); fond(); dimensionner();
   }
   new ResizeObserver(placerScene).observe($('barre'));
-  async function rouler() {
+  // Parcours et distance les plus proches d'un point du profil. La distance déjà parcourue départage les boucles et les croisements.
+  function trouverDepart({ d, p: [x, y] }) {
+    let mieux = { cout: Infinity }, avant = 0;
+    parcours.forEach(({ nom, usage, ligne: q }, k) => {
+      if (nom !== choix.nom || usage !== choix.usage) return;
+      let a = 0;
+      for (let i = 0; i + 3 < q.length; i += 2) {
+        const x0 = q[i] / 10, y0 = q[i + 1] / 10, dx = q[i + 2] / 10 - x0, dy = q[i + 3] / 10 - y0, l = Math.hypot(dx, dy);
+        const f = l ? Math.min(1, Math.max(0, ((x - x0) * dx + (y - y0) * dy) / (l * l))) : 0, ici = a + f * l;
+        const cout = Math.hypot(x - x0 - f * dx, y - y0 - f * dy) + .03 * Math.abs(avant + ici - d);
+        if (cout < mieux.cout) mieux = { cout, k, d: ici };
+        a += l;
+      }
+      avant += a;
+    });
+    return mieux;
+  }
+  async function rouler(d) {
     const b = $('b-rouler');
     b.disabled = $('p-rouler').disabled = true; $('b-erreur').hidden = true;
-    try { await preparerBalade(); balade.entrer(+$('b-sentier').value); }
+    try { await preparerBalade(); balade.entrer(+$('b-sentier').value, d); }
     catch (e) { console.error(e); $('b-erreur').hidden = false; plier(false); }
     b.disabled = $('p-rouler').disabled = false;
   }
-  $('b-rouler').onclick = rouler;
-  $('p-rouler').onclick = () => { $('b-sentier').value = parcours.findIndex(p => p.nom === choix.nom && p.usage === choix.usage); rouler(); };
+  $('b-rouler').onclick = () => rouler();
+  $('p-rouler').onclick = () => {
+    const { k, d } = pointe ? trouverDepart(pointe) : { k: parcours.findIndex(p => p.nom === choix.nom && p.usage === choix.usage) };
+    $('b-sentier').value = k; rouler(d);
+  };
   $('b-sentier').onchange = () => { if (balade?.active) rouler(); };
 
   $('provenance').textContent = `Secteur de ${metres(L)} sur ${metres(H)}. ${meta.points_gardes.toLocaleString('fr-CA')} points affichés sur ${meta.points_hors_sol.toLocaleString('fr-CA')} hors de la surface du sol ; le relief vient de tous les points au sol des ${meta.points_source.toLocaleString('fr-CA')} points du levé. ${meta.crs}${meta.crs_declare ? '' : ' (supposé)'}.`;

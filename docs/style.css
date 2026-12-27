@@ -93,6 +93,7 @@ h2{font:600 22px/1.1 "Barlow Semi Condensed",Barlow,sans-serif;margin:0}
   #plier,#vues #b-reglages{display:block}
   #vues{top:10px;right:10px;left:10px}
   #vues button{padding:0 11px}
+  #altitude{order:1}
   #profil{left:0;padding:8px 16px}
   #p-svg{height:84px}
 }

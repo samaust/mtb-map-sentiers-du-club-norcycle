@@ -302,17 +302,18 @@ export function creerBalade({ scene, camera, dom, L, H, sol, vraie, parcours, mo
   dom.addEventListener('wheel', e => { if (etat.active) { e.preventDefault(); recul = borne(recul * Math.exp(e.deltaY * .001), 2.5, 1e7); demander(); } }, { passive: false });
 
   /* ---------- entrer et sortir ---------- */
-  function entrer(k) {
+  function entrer(k, depart) {                   // depart : distance dans le sens du tracé, sinon le début ou la dernière position
     const nouveau = k !== choix;
     choix = k;
     if (nouveau) { inverse = false; $('b-inverser').setAttribute('aria-pressed', false); s = 0; }
     chemin = tracer(parcours[k]);
-    s = Math.min(s, chemin.l); yLisse = null; ecartCap = 0; nord = false;
+    if (depart !== undefined) s = inverse ? chemin.l - depart : depart;
+    s = borne(s, 0, chemin.l); yLisse = null; ecartCap = 0; nord = false;
     etat.active = monde.visible = true;
     svg.setAttribute('aria-valuemax', Math.round(chemin.l));
     flecher(parcours[k].sens_unique); lieu(s, etat.cycliste);
     surChangement(true);
-    dessiner(); jouer(true);
+    dessiner(); jouer(depart === undefined || s < chemin.l);
   }
   function sortir() {
     if (!etat.active) return;
