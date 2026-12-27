@@ -11,7 +11,7 @@ const NIVEAUX = { 1: 'Facile', 2: 'Intermédiaire', 3: 'Difficile' };
 const GENRES = { vtt: 'Vélo de montagne', oui: 'Fatbike, suit un sentier d\'été', 'en partie': 'Fatbike, suit en partie des sentiers d\'été', non: 'Fatbike, hiver seulement' };
 // classes des points : codes LAS, couleur. Les points au sol et l'eau forment la surface.
 const VEGETATION = [5, 4, 3], SOL = '#b98d5c', EAU = '#3d92dc';
-const CLASSES = [[64, 'Sentier de vélo', '#ffe14a'], [11, 'Route ou chemin', '#f1efe9'], [6, 'Bâtiment', '#ff4a3d'],
+const CLASSES = [[64, 'Sentier de vélo', '#ffe14a'], [11, 'Route ou chemin', '#f1efe9'], [65, 'Piste de ski de fond', '#f07cc8'], [6, 'Bâtiment', '#ff4a3d'],
   [5, 'Végétation, plus de 5 m', '#1f8a4c'], [4, 'Végétation, 2 à 5 m', '#58b84e'], [3, 'Végétation, 0,3 à 2 m', '#a9d67a'],
   [1, 'Non classé', '#8f929c']].map(([code, nom, couleur]) => ({ code, nom, couleur }));
 const etroit = matchMedia('(max-width:820px)');
@@ -244,18 +244,18 @@ async function demarrer() {
   reperes.sort((a, b) => b.longueur - a.longueur);
 
   /* ---------- points ---------- */
-  const teintes = Array.from({ length: 65 }, () => new THREE.Vector4(.56, .57, .61, 1));   // par code LAS ; w = 0 : classe cachée
+  const teintes = Array.from({ length: 66 }, () => new THREE.Vector4(.56, .57, .61, 1));   // par code LAS ; w = 0 : classe cachée
   const uPoints = { classes: { value: teintes }, mode: { value: 0 }, echelle: { value: 1 }, grain: { value: 1 }, alt: { value: new THREE.Vector2(...amplitude) } };
   const matPoints = new THREE.ShaderMaterial({
     uniforms: uPoints, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc,
-    vertexShader: `attribute vec2 infos; attribute float classe; uniform vec4 classes[65]; uniform int mode; uniform float echelle,grain; uniform vec2 alt; varying vec3 c; ${rampe}
+    vertexShader: `attribute vec2 infos; attribute float classe; uniform vec4 classes[66]; uniform int mode; uniform float echelle,grain; uniform vec2 alt; varying vec3 c; ${rampe}
       void main(){
         int k=int(classe+.5);
         if(classes[k].a<.5){ gl_Position=vec4(2.,2.,2.,1.); gl_PointSize=1.; return; }
         float h=infos.x*.2;
         vec4 m=modelViewMatrix*vec4(position.xzy,1.);
         gl_Position=projectionMatrix*m;
-        bool auSol=k==64||k==11;
+        bool auSol=k==64||k==11||k==65;
         gl_PointSize=auSol?clamp(echelle*.55/-m.z,k==64?2.5:1.5,9.):clamp(echelle*grain/-m.z,1.5,16.);
         // rapproché en profondeur : au-dessus de la surface du sol, et pour un sentier, visible sous les arbres
         float r=k==64&&-m.z>40.?30.:1.5;

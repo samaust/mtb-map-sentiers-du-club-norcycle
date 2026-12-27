@@ -7,7 +7,7 @@ Produit, à partir des vrais points seulement :
   meta.json       emprise, quantification, liste des blocs, provenance
   terrain.bin     altitudes du sol (uint16, cm au-dessus de alt_min), 65535 = pas de mesure
   ombrage.png     R = relief ombré à 1 m, V = eau, B = sol interpolé
-  points/*.bin    points au-dessus du sol, de route et de sentier, avec leur classe, par bloc et niveau de détail
+  points/*.bin    points au-dessus du sol, de route, de sentier et de piste de ski, avec leur classe, par bloc et niveau de détail
   sentiers.json   chemins OpenStreetMap et sentiers de fatbike posés sur le sol Lidar
   barrieres.json  barrières posées sur le sol Lidar
 """
@@ -23,10 +23,10 @@ from pyproj import CRS, Transformer
 from scipy import ndimage
 
 BRUIT = (7, 18)
-SOL, BATIMENT, EAU, ROUTE, SENTIER = 2, 6, 9, 11, 64
+SOL, BATIMENT, EAU, ROUTE, SENTIER, SKI = 2, 6, 9, 11, 64, 65
 VEGETATION = (3, 4, 5)
-SURFACE = (SOL, EAU, ROUTE, SENTIER)     # classes qui forment le terrain
-ENTIERES = (BATIMENT, ROUTE, SENTIER)    # classes gardées sans échantillonnage, dès le premier niveau de détail
+SURFACE = (SOL, EAU, ROUTE, SENTIER, SKI)     # classes qui forment le terrain
+ENTIERES = (BATIMENT, ROUTE, SENTIER, SKI)    # classes gardées sans échantillonnage, dès le premier niveau de détail
 VIDE = 65535
 # Sentiers de marche : Sentier à Jo, puis Sentier du belvédère abandonné et son pont
 EXCLUS = {793635172, 919968120, 919968121, 919968122}
@@ -127,7 +127,7 @@ def faire_terrain(lire, largeur, hauteur):
         nombre += np.bincount(i, minlength=largeur * hauteur)
         eau += np.bincount(i, classe[sol] == EAU, largeur * hauteur)
     if not nombre.any():
-        raise SystemExit("Aucun point au sol (classes 2, 9, 11 ou 64) : terrain impossible à construire.")
+        raise SystemExit("Aucun point au sol (classes 2, 9, 11, 64 ou 65) : terrain impossible à construire.")
     forme = (hauteur, largeur)
     mesure = (nombre > 0).reshape(forme)
     mnt = np.where(mesure, (somme / np.maximum(nombre, 1)).reshape(forme), np.nan)
@@ -142,7 +142,7 @@ def faire_terrain(lire, largeur, hauteur):
 def ecrire_points(lire, mnt, meta, dossier, budget):
     """Garde environ `budget` points hors de la surface, choisis au hasard, en blocs et en niveaux.
 
-    Bâtiments, routes et sentiers sont gardés en entier."""
+    Bâtiments, routes, sentiers et pistes de ski sont gardés en entier."""
     hauteur, largeur = mnt.shape
     alea = np.random.default_rng(29)
     colonnes = int(np.ceil(largeur / BLOC))
@@ -165,7 +165,7 @@ def ecrire_points(lire, mnt, meta, dossier, budget):
         t["z"] = np.clip((z - alt) * 100, 0, 65535)
         t["h"] = np.clip(np.round(h * 5), 0, 255)   # pas de 20 cm
         t["i"] = intensite
-        t["c"] = np.where(classe <= SENTIER, classe, 1)
+        t["c"] = np.where(classe <= SKI, classe, 1)
         morceaux.append(t)
     t = np.concatenate(morceaux)
     hors_sol = len(t)
