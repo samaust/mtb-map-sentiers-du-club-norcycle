@@ -32,6 +32,9 @@ def donnees(tmp_path):
     z[arbre] += 10
     c[arbre] = 5
     z[:50], c[:50] = 900, 7                         # bruit
+    autres = np.flatnonzero(c == 2)[:300]            # au sol, sauf le bâtiment
+    c[autres] = np.repeat([64, 11, 6], 100)
+    z[autres[200:]] += 4
     garde = ~((c == 2) & (np.hypot(x - 250, y - 250) < 60))   # grand trou sans sol
     ecrire(tmp_path / "a.laz", x[garde] + x0, y[garde] + y0, z[garde], c[garde])
     osm = tmp_path / "osm.json"
@@ -50,10 +53,12 @@ def donnees(tmp_path):
     gps = tmp_path / "gps.json"
     gps.write_text(json.dumps({"retires": ["Fermé"], "chemins": trace, "sentiers": [
         {"nom": "Corrigé", "usage": "vtt", "lignes": trace}, {"nom": "Ajouté", "usage": "vtt", "niveau": 3, "lignes": trace}]}))
+    sens = tmp_path / "sens.json"
+    sens.write_text(json.dumps({"sentiers": [{"nom": "Ajouté", "usage": "vtt", "sens": "sud-ouest"}]}))
     bar = tmp_path / "bar.json"
     bar.write_text(json.dumps({"barrieres": [{"lieu": n, **p} for n, p in zip(("dehors", "dedans"), pts)]}))
     preparer.main([str(tmp_path / "a.laz"), "--sortie", str(tmp_path / "s"), "--osm", str(osm),
-                   "--fatbike", str(fat), "--gps", str(gps), "--barrieres", str(bar), "--points", "50000"])
+                   "--fatbike", str(fat), "--gps", str(gps), "--sens", str(sens), "--barrieres", str(bar), "--points", "50000"])
     s = tmp_path / "s"
     return s, json.loads((s / "meta.json").read_text())
 
@@ -74,14 +79,28 @@ def test_points(donnees):
     b = next(b for b in m["blocs"] if b["x"] == 0 and b["y"] == 0)
     n = b["n"][2]
     brut = (s / "points" / f"{b['id']}-2.bin").read_bytes()
-    assert len(brut) == n * 8
+    assert len(brut) == n * 9
     p = np.frombuffer(brut[:n * 6], "<u2").reshape(-1, 3)
     x, y, z = p[:, 0] / 100, 500 - p[:, 1] / 100, p[:, 2] / 100 + m["alt_min"]
     # seulement les arbres : ni sol, ni bruit
     assert np.abs(z - (50 + x * .1 + y * .05 + 10)).max() < .05
-    h = np.frombuffer(brut[n * 6:], "u1").reshape(-1, 2)[:, 0] / 5
+    assert set(brut[n * 8:]) == {5}
+    h = np.frombuffer(brut[n * 6:n * 8], "u1").reshape(-1, 2)[:, 0] / 5
     mesure = np.hypot(x - 250, y - 250) > 65        # hors du trou, où le sol est interpolé
     assert np.abs(h - 10)[mesure].max() < .5
+
+
+def test_classes(donnees):
+    """Sentiers, routes et bâtiments sont tous dans le premier niveau de détail, malgré l'échantillon."""
+    s, m = donnees
+    assert m["classes"]["64"] == m["classes"]["11"] == m["classes"]["6"] == 100
+    vus = {}
+    for b in m["blocs"]:
+        for k, n in enumerate(b["n"]):
+            for c in (s / "points" / f"{b['id']}-{k}.bin").read_bytes()[n * 8:]:
+                vus[k, c] = vus.get((k, c), 0) + 1
+    assert {c: vus[0, c] for c in (6, 11, 64)} == {6: 100, 11: 100, 64: 100}
+    assert {c for _, c in vus} == {5, 6, 11, 64}
 
 
 def test_sentier(donnees):
@@ -108,7 +127,16 @@ def test_traces_gps(donnees):
     for nom, niveau in ("Corrigé", 1), ("Ajouté", 3):
         g = tous[nom]
         assert (g["niveau"], g["longueur"]) == (niveau, 200)
-        assert g["lignes"][0][0][:2] == pytest.approx([100, 350], abs=.1)
+        # « Ajouté » est à sens unique vers l'ouest : son tracé est retourné
+        assert g.get("sens_unique", False) == (nom == "Ajouté")
+        assert g["lignes"][0][-1 if nom == "Ajouté" else 0][:2] == pytest.approx([100, 350], abs=.1)
+
+
+def test_orienter():
+    horaire = [[0, 0], [10, 0], [10, 10], [0, 10], [0, 1]]     # y va vers le sud
+    assert preparer.orienter(horaire, "horaire") == horaire
+    assert preparer.orienter(horaire[::-1], "horaire") == horaire
+    assert preparer.orienter([[0, 0], [5, 9]], "nord-ouest") == [[5, 9], [0, 0]]
 
 
 def test_barrieres(donnees):

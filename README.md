@@ -19,12 +19,14 @@ Les tuiles LAZ (1 km sur 1 km) se téléchargent dans la version [lidar-v1](http
 
 Ces dates viennent de l'heure GPS des points. L'en-tête des fichiers donne une autre date, le 14 janvier 2025 : c'est celle de leur création.
 
-Les placer dans `tuiles-laz`, puis, avec Python 3 :
+La carte part de ces tuiles reclassées avec les scripts de [pcd-classification](https://github.com/samaust/pcd-classification), qui séparent la végétation en trois hauteurs, les bâtiments, les routes et les sentiers. `preparer.py` accepte aussi les tuiles d'origine : la carte montre alors tous les points hors sol comme « non classés ».
+
+Placer les tuiles dans `tuiles-laz`, puis, avec Python 3 :
 
     pip install -r outils/requirements.txt
     python outils/preparer.py tuiles-laz/*.laz
 
-Le résultat va dans `docs/donnees`, qui est déjà dans le dépôt : cette étape ne sert qu'à le refaire. L'option `--points` règle le nombre maximal de points gardés (6 millions par défaut, 8 octets chacun).
+Le résultat va dans `docs/donnees`, qui est déjà dans le dépôt : cette étape ne sert qu'à le refaire. L'option `--points` règle le nombre maximal de points gardés (6 millions par défaut, 9 octets chacun).
 
 Après tout changement dans `docs`, données comprises, lancer aussi :
 
@@ -40,9 +42,11 @@ Puis ouvrir http://localhost:8000. La page charge three.js depuis jsDelivr, il f
 
 ## Ce que montre la carte
 
-- **Le sol** est une surface au pas de 2 m, ombrée à 1 m, faite des points classés sol (2) et eau (9). Les petits trous sont interpolés, et la couleur « Sol mesuré ou interpolé » montre où. À plus de 25 m d'un point mesuré, la surface est laissée vide, sauf sur l'eau, prolongée à plat.
-- **Les points** sont ceux à plus de 60 cm du sol : arbres, bâtiments, fils. S'il y en a trop, un échantillon au hasard est gardé. Le bruit (classes 7 et 18) est écarté.
+- **Le sol** est une surface au pas de 2 m, ombrée à 1 m, faite des points classés sol (2), eau (9), route (11) et sentier (64). Les petits trous sont interpolés, et la couleur « Sol mesuré ou interpolé » montre où. À plus de 25 m d'un point mesuré, la surface est laissée vide, sauf sur l'eau, prolongée à plat.
+- **Les points** sont colorés par classe : sentier de vélo (64), route ou chemin (11), bâtiment (6), végétation basse, moyenne et haute (3, 4, 5). Les points non classés (1) n'apparaissent qu'à plus de 60 cm du sol. S'il y a trop de points, un échantillon au hasard est gardé, mais les sentiers, les routes et les bâtiments restent entiers. Le bruit (classes 7 et 18) est écarté.
+- **Le classement** vient de règles et de cartes, sans vérification sur le terrain. Un sentier visible dans le Lidar y est suivi à sa vraie place ; sinon, ses points sont choisis d'après le GPS. Les points de sentier peuvent donc s'écarter de quelques mètres de la ligne dessinée.
 - **Les sentiers** sont posés sur le sol Lidar. Leur tracé vient de la médiane de plusieurs sorties GPS, et d'OpenStreetMap là où aucune sortie ne passe. Il peut s'écarter de quelques mètres du vrai sentier. Les noms des sentiers absents d'OpenStreetMap et les niveaux de difficulté d'été viennent de Trailforks et du panneau du club : vert pour facile, bleu pour intermédiaire, noir pour difficile. Longueur, montée et descente sont calculées sur ce tracé, sans compter les bosses de moins de 2 m.
+- **Les flèches** montrent le sens des sentiers à sens unique : Le Sommet, Descente des Raquettes, Le Trait de scie et La ris-ou-bêche. Les sens sont dans `sources/sens-uniques.json`.
 - **Les routes et les chemins** viennent aussi d'OpenStreetMap et s'affichent séparément : routes (`unclassified`, `service`), chemins secondaires (`track` sans nom), autres chemins (le reste, sans nom).
 - **Le fatbike** a ses propres sentiers, affichés ou cachés séparément. Ils suivent aussi les traces GPS, avec le même tracé que le sentier d'été quand les deux se confondent. Le reste a été relevé sur la carte d'hiver du club : Oupelaï et quelques courts raccords, où l'écart peut atteindre 15 m.
 - **Les barrières** sont placées là où plusieurs traces GPS montrent un ralentissement pour les passer à pied. L'écart peut atteindre une dizaine de mètres. Celle du chemin du Lac-des-Rapides a été relevée par Samuel Austin sur une photo satellite. Les positions sont dans `sources/barrieres.json`.
@@ -57,7 +61,7 @@ Les tracés sont dans `sources/chemins-osm.json`, avec la requête Overpass qui 
 
 ## Licences
 
-- Lidar : © Gouvernement du Québec, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.fr). Données modifiées : filtrées, allégées et converties.
+- Lidar : © Gouvernement du Québec, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.fr). Données modifiées : reclassées, filtrées, allégées et converties.
 - Tracés : © contributeurs OpenStreetMap, [ODbL](https://opendatacommons.org/licenses/odbl/) ; Samuel Austin pour les données GPS des sentiers et des barrières.
 - Carte des droits fonciers : MRNF, © Gouvernement du Québec ; rôle d'évaluation 2026 ; Ville de Sept-Îles, règlement 2022-528 et matrice graphique (Géocentralis) ; mêmes tracés que ci-dessus. Consulté le 26 décembre 2026.
 - Code : Apache 2.0.

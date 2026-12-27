@@ -7,7 +7,7 @@ Produit, à partir des vrais points seulement :
   meta.json       emprise, quantification, liste des blocs, provenance
   terrain.bin     altitudes du sol (uint16, cm au-dessus de alt_min), 65535 = pas de mesure
   ombrage.png     R = relief ombré à 1 m, V = eau, B = sol interpolé
-  points/*.bin    points au-dessus du sol (arbres, bâtiments), par bloc et niveau de détail
+  points/*.bin    points au-dessus du sol, de route et de sentier, avec leur classe, par bloc et niveau de détail
   sentiers.json   chemins OpenStreetMap et sentiers de fatbike posés sur le sol Lidar
   barrieres.json  barrières posées sur le sol Lidar
 """
@@ -23,13 +23,16 @@ from pyproj import CRS, Transformer
 from scipy import ndimage
 
 BRUIT = (7, 18)
-SOL, BATIMENT, EAU = 2, 6, 9
+SOL, BATIMENT, EAU, ROUTE, SENTIER = 2, 6, 9, 11, 64
+VEGETATION = (3, 4, 5)
+SURFACE = (SOL, EAU, ROUTE, SENTIER)     # classes qui forment le terrain
+ENTIERES = (BATIMENT, ROUTE, SENTIER)    # classes gardées sans échantillonnage, dès le premier niveau de détail
 VIDE = 65535
 # Sentiers de marche : Sentier à Jo, puis Sentier du belvédère abandonné et son pont
 EXCLUS = {793635172, 919968120, 919968121, 919968122}
 BLOC = 500          # côté d'un bloc, en mètres (au plus 510, pour les index à 16 bits de la page)
 PAS = 2             # pas du maillage du terrain, en mètres
-HAUT_MIN = 0.6      # plus bas, la surface du sol montre déjà le point
+HAUT_MIN = 0.6      # points non classés : plus bas, la surface du sol montre déjà le point
 NIVEAUX = (0.15, 0.35, 0.50)  # part des points dans chaque niveau de détail
 TROU_MAX = 25       # au-delà de cette distance d'un point au sol, le terrain est laissé vide
 
@@ -118,13 +121,13 @@ def faire_terrain(lire, largeur, hauteur):
     classes = np.zeros(256, dtype=np.int64)
     for x, y, z, classe, _ in lire():
         classes += np.bincount(classe, minlength=256)
-        sol = (classe == SOL) | (classe == EAU)
+        sol = np.isin(classe, SURFACE)
         i = np.clip(x[sol].astype(int), 0, largeur - 1) + largeur * np.clip(y[sol].astype(int), 0, hauteur - 1)
         somme += np.bincount(i, z[sol], largeur * hauteur)
         nombre += np.bincount(i, minlength=largeur * hauteur)
         eau += np.bincount(i, classe[sol] == EAU, largeur * hauteur)
     if not nombre.any():
-        raise SystemExit("Aucun point classé sol (classe 2) : terrain impossible à construire.")
+        raise SystemExit("Aucun point au sol (classes 2, 9, 11 ou 64) : terrain impossible à construire.")
     forme = (hauteur, largeur)
     mesure = (nombre > 0).reshape(forme)
     mnt = np.where(mesure, (somme / np.maximum(nombre, 1)).reshape(forme), np.nan)
@@ -137,7 +140,9 @@ def faire_terrain(lire, largeur, hauteur):
 
 
 def ecrire_points(lire, mnt, meta, dossier, budget):
-    """Garde au plus `budget` points au-dessus du sol, choisis au hasard, en blocs et en niveaux."""
+    """Garde environ `budget` points hors de la surface, choisis au hasard, en blocs et en niveaux.
+
+    Bâtiments, routes et sentiers sont gardés en entier."""
     hauteur, largeur = mnt.shape
     alea = np.random.default_rng(29)
     colonnes = int(np.ceil(largeur / BLOC))
@@ -145,42 +150,48 @@ def ecrire_points(lire, mnt, meta, dossier, budget):
     morceaux = []
     for x, y, z, classe, intensite in lire():
         g = (classe != SOL) & (classe != EAU)
-        x, y, z, intensite = x[g], y[g], z[g], intensite[g]
+        x, y, z, intensite, classe = x[g], y[g], z[g], intensite[g], classe[g]
         h = z - echantillon(mnt, x, y)
-        g = h >= HAUT_MIN
-        x, y, z, intensite, h = x[g], y[g], z[g], intensite[g], h[g]
+        g = (h >= HAUT_MIN) | np.isin(classe, VEGETATION + ENTIERES)
+        x, y, z, intensite, classe, h = x[g], y[g], z[g], intensite[g], classe[g], h[g]
         x = np.clip(x, 0, largeur - 1e-3)
         y = np.clip(y, 0, hauteur - 1e-3)
         bx, by = (x // BLOC).astype(int), (y // BLOC).astype(int)
         t = np.empty(len(x), [("b", "u4"), ("x", "<u2"), ("y", "<u2"), ("z", "<u2"),
-                              ("h", "u1"), ("i", "<u2")])
+                              ("h", "u1"), ("i", "<u2"), ("c", "u1")])
         t["b"] = bx + colonnes * by
         t["x"] = (x - bx * BLOC) * 100          # centimètres dans le bloc
         t["y"] = (y - by * BLOC) * 100
         t["z"] = np.clip((z - alt) * 100, 0, 65535)
         t["h"] = np.clip(np.round(h * 5), 0, 255)   # pas de 20 cm
         t["i"] = intensite
+        t["c"] = np.where(classe <= SENTIER, classe, 1)
         morceaux.append(t)
     t = np.concatenate(morceaux)
     hors_sol = len(t)
+    entiere = np.isin(t["c"], ENTIERES)
     if hors_sol > budget:
-        t = t[alea.random(hors_sol) < budget / hors_sol]
+        part = max(0, budget - entiere.sum()) / max(1, (~entiere).sum())
+        garde = entiere | (alea.random(hors_sol) < part)
+        t, entiere = t[garde], entiere[garde]
     bas, haut = np.percentile(t["i"], (2, 98)) if len(t) else (0, 1)
     intensite = np.clip((t["i"] - bas) / max(haut - bas, 1) * 255, 0, 255).astype("u1")
-    ordre = np.lexsort((alea.random(len(t)), t["b"]))
+    ordre = np.lexsort((np.where(entiere, -1, alea.random(len(t))), t["b"]))
     t, intensite = t[ordre], intensite[ordre]
     dossier.mkdir(parents=True)
     blocs = []
     ids, debuts, comptes = np.unique(t["b"], return_index=True, return_counts=True)
     for b, d, n in zip(ids, debuts, comptes):
-        bornes = np.round(np.cumsum((0,) + NIVEAUX) * n).astype(int)
+        e = int(np.isin(t["c"][d:d + n], ENTIERES).sum())
+        bornes = np.round(np.cumsum((0,) + NIVEAUX) * (n - e)).astype(int) + e
+        bornes[0] = 0
         niveaux = []
         for k in range(len(NIVEAUX)):
             s = slice(d + bornes[k], d + bornes[k + 1])
             p = t[s]
             (dossier / f"{b}-{k}.bin").write_bytes(b"".join((
                 np.stack([p["x"], p["y"], p["z"]], 1).tobytes(),
-                np.stack([p["h"], intensite[s]], 1).tobytes())))
+                np.stack([p["h"], intensite[s]], 1).tobytes(), p["c"].tobytes())))
             niveaux.append(len(p))
         z = t["z"][d:d + n]
         blocs.append({"id": int(b), "x": int(b % colonnes) * BLOC, "y": int(b // colonnes) * BLOC,
@@ -231,7 +242,18 @@ def rabouter(lignes, tolerance=1.0):
     return sorted(lignes, key=len, reverse=True)
 
 
-def poser_sentiers(source_osm, source_fatbike, source_gps, crs, emprise, mnt, vide):
+def orienter(ligne, sens):
+    """Retourne la ligne au besoin pour qu'elle suive le sens permis (y va vers le sud)."""
+    x, y = np.array(ligne)[:, :2].T
+    if sens == "horaire":
+        ok = np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y) > 0
+    else:
+        est, sud = {"nord-ouest": (-1, -1), "nord-est": (1, -1), "sud-ouest": (-1, 1), "sud-est": (1, 1)}[sens]
+        ok = (x[-1] - x[0]) * est + (y[-1] - y[0]) * sud > 0
+    return ligne if ok else ligne[::-1]
+
+
+def poser_sentiers(source_osm, source_fatbike, source_gps, source_sens, crs, emprise, mnt, vide):
     """Projette les chemins, les découpe à l'emprise et les pose sur le sol.
 
     Les tracés GPS remplacent ceux du même nom et du même usage, et ajoutent les sentiers absents."""
@@ -296,6 +318,16 @@ def poser_sentiers(source_osm, source_fatbike, source_gps, crs, emprise, mnt, vi
             sortie.append(g)
         g["lignes"] += chemins
 
+    if source_sens:
+        sens = {(e["nom"], e["usage"]): e["sens"] for e in json.loads(source_sens.read_text())["sentiers"]}
+        for g in sortie:
+            s = sens.pop((g["nom"], g.get("usage")), None)
+            if s:
+                g["sens_unique"] = True
+                g["lignes"] = [orienter(l, s) for l in g["lignes"]]
+        if sens:
+            print("Sens unique sans sentier correspondant :", ", ".join(n for n, _ in sens))
+
     sortie = [g for g in sortie if g["lignes"]]
     for g in sortie:
         longueurs = [np.hypot(*np.diff(np.array(l)[:, :2], axis=0).T).sum() for l in g["lignes"]]
@@ -326,6 +358,7 @@ def main(args=None):
     a.add_argument("--osm", type=Path, default=Path(__file__).parent.parent / "sources/chemins-osm.json")
     a.add_argument("--fatbike", type=Path, default=Path(__file__).parent.parent / "sources/sentiers-fatbike.json")
     a.add_argument("--gps", type=Path, default=Path(__file__).parent.parent / "sources/sentiers-gps.json")
+    a.add_argument("--sens", type=Path, default=Path(__file__).parent.parent / "sources/sens-uniques.json")
     a.add_argument("--barrieres", type=Path, default=Path(__file__).parent.parent / "sources/barrieres.json")
     a.add_argument("--points", type=int, default=6_000_000, help="nombre maximal de points gardés")
     a.add_argument("--epsg", type=int, default=2948, help="utilisé si le fichier LAZ ne déclare rien")
@@ -358,16 +391,17 @@ def main(args=None):
     meta = {"ouest": ouest, "nord": nord, "largeur": largeur, "hauteur": hauteur, "pas": PAS, "bloc": BLOC,
             "alt_min": alt_min, "alt": [round(float(v), 2) for v in (mnt[~vide].min(), mnt[~vide].max())],
             "epsg": crs.to_epsg(), "crs": crs.name, "crs_declare": declare,
-            "tuiles": [f.stem for f in fichiers], "points_source": int(total)}
+            "tuiles": [f.stem for f in fichiers], "points_source": int(total),
+            "classes": {int(c): int(classes[c]) for c in np.flatnonzero(classes)}}
     meta["blocs"], meta["points_hors_sol"] = ecrire_points(lire, mnt, meta, points, a.points)
     meta["points_gardes"] = sum(sum(b["n"]) for b in meta["blocs"])
     (a.sortie / "sentiers.json").write_text(json.dumps(
-        poser_sentiers(a.osm, a.fatbike, a.gps, crs, emprise, mnt, vide), ensure_ascii=False, separators=(",", ":")))
+        poser_sentiers(a.osm, a.fatbike, a.gps, a.sens, crs, emprise, mnt, vide), ensure_ascii=False, separators=(",", ":")))
     (a.sortie / "barrieres.json").write_text(json.dumps(
         poser_barrieres(a.barrieres, crs, emprise, mnt, vide), ensure_ascii=False, separators=(",", ":")))
     (a.sortie / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, separators=(",", ":")))
     poids = sum(f.stat().st_size for f in a.sortie.rglob("*") if f.is_file())
-    print(f"{meta['points_gardes']:,} points gardés sur {meta['points_hors_sol']:,} au-dessus du sol, {poids / 1e6:.0f} Mo dans {a.sortie}")
+    print(f"{meta['points_gardes']:,} points gardés sur {meta['points_hors_sol']:,} hors de la surface, {poids / 1e6:.0f} Mo dans {a.sortie}")
 
 
 if __name__ == "__main__":
