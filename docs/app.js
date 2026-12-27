@@ -152,6 +152,48 @@ async function demarrer() {
   const reperes = [], traits = { vtt: new THREE.Group(), fatbike: new THREE.Group(), route: new THREE.Group(), secondaire: new THREE.Group(), autre: new THREE.Group() };
   monde.add(...Object.values(traits));
   const marque = { stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp };
+  // Flèches des sentiers à sens unique : taille fixe à l'écran, une tous les 8 m au plus près, moins quand on s'éloigne.
+  const ECART = 8, uFleches = { echelle: { value: 1 }, ecran: { value: new THREE.Vector2(1, 1) }, ratio: { value: 1 } };
+  const matFleches = new THREE.ShaderMaterial({
+    uniforms: uFleches, depthWrite: false, side: THREE.DoubleSide, ...marque,
+    vertexShader: `attribute vec3 lieu,sens; attribute vec2 rang; uniform float echelle,ratio; uniform vec2 ecran; varying vec2 q;
+      void main(){
+        vec4 m=modelViewMatrix*vec4(lieu,1.), a=projectionMatrix*m, b=projectionMatrix*modelViewMatrix*vec4(lieu+sens,1.);
+        float pas=min(rang.y,exp2(max(0.,ceil(log2(55.*ratio*-m.z/(${ECART}.*echelle))))));
+        q=position.xy; gl_Position=vec4(2.,2.,2.,1.);
+        if(m.z>-2.||b.w<=0.||mod(rang.x,pas)>.5) return;
+        vec2 d=(b.xy/b.w-a.xy/a.w)*ecran; d=length(d)>1e-6?normalize(d):vec2(0.,1.);
+        a.xy+=(d*position.y+vec2(d.y,-d.x)*position.x)*11.*ratio*2./ecran*a.w;
+        gl_Position=a;
+      }`,
+    // pointe blanche cernée de noir, lisible sur toutes les couleurs de sentier
+    fragmentShader: `varying vec2 q; void main(){
+        float t=max(abs(q.x)*1.25+q.y*.625-.625,-q.y-.75+.45*(1.-min(1.,abs(q.x)*1.2)));
+        if(t>0.) discard; gl_FragColor=vec4(t>-.2?vec3(.07):vec3(1.),1.); }` });
+  const fleches = [];
+  function flecher(s) {
+    const lieux = [], sens = [], rangs = [];
+    for (const l of s.lignes) {
+      const d = [0];
+      for (let i = 1; i < l.length; i++) d.push(d[i - 1] + Math.hypot(l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1]));
+      const au = q => { let i = 1; while (i < l.length - 1 && d[i] < q) i++; const t = (q - d[i - 1]) / (d[i] - d[i - 1] || 1); return versMonde(l[i].map((v, k) => l[i - 1][k] + t * (v - l[i - 1][k])), 1.6); };
+      const n = Math.ceil(d.at(-1) / ECART) - 1;
+      for (let i = 1; i <= n; i++) {
+        const a = au(i * ECART - 2), b = au(i * ECART + 2);
+        lieux.push(...au(i * ECART)); sens.push(...b.map((v, k) => (v - a[k]) / 4)); rangs.push(i, 2 ** Math.floor(Math.log2(n)));
+      }
+    }
+    const g = new THREE.InstancedBufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
+    g.setIndex([0, 1, 2, 0, 2, 3]);
+    g.setAttribute('lieu', new THREE.InstancedBufferAttribute(new Float32Array(lieux), 3));
+    g.setAttribute('sens', new THREE.InstancedBufferAttribute(new Float32Array(sens), 3));
+    g.setAttribute('rang', new THREE.InstancedBufferAttribute(new Float32Array(rangs), 2));
+    g.instanceCount = rangs.length / 2;
+    const f = new THREE.Mesh(g, matFleches);
+    f.frustumCulled = false; f.renderOrder = 5.5;
+    fleches.push(f); traits[s.usage].add(f);
+  }
   const versMonde = ([x, y, z], monte = 1.2) => [x - L / 2, z - meta.alt_min + monte, y - H / 2];
   for (const s of sentiers) {
     const pos = s.lignes.flatMap(l => l.slice(1).flatMap((p, i) => [...versMonde(l[i]), ...versMonde(p)]));
@@ -175,6 +217,7 @@ async function demarrer() {
     s.trait = trait(COULEURS[s.niveau] ?? '#8a5a2b', 3.5, hiver ? 3 : 5);
     s.trait.userData = s;
     traits[s.usage].add(s.bord, s.trait);
+    if (s.sens_unique) flecher(s);
     const l = s.lignes[0];
     s.ancre = new THREE.Vector3(...versMonde(l[l.length >> 1], 3));
     s.nomEl = document.createElement('span');
@@ -339,7 +382,9 @@ async function demarrer() {
     rendu.setSize(l, h);
     camera.aspect = l / h;
     camera.updateProjectionMatrix();
-    uPoints.echelle.value = h * rendu.getPixelRatio() / (2 * Math.tan(camera.fov * Math.PI / 360));
+    uFleches.ratio.value = rendu.getPixelRatio();
+    uFleches.ecran.value.set(l, h).multiplyScalar(rendu.getPixelRatio());
+    uFleches.echelle.value = uPoints.echelle.value = h * rendu.getPixelRatio() / (2 * Math.tan(camera.fov * Math.PI / 360));
     demander();
   }
   const fond = () => { rendu.setClearColor(getComputedStyle($('scene')).backgroundColor); demander(); };
@@ -400,7 +445,7 @@ async function demarrer() {
       if (etroit.matches) plier(true);
       const z = s.lignes.flat().map(p => p[2]);
       $('p-nom').textContent = s.nom;
-      $('p-chiffres').textContent = `${GENRES[s.usage === 'vtt' ? 'vtt' : s.ete]}${s.niveau == null ? '' : `, ${NIVEAUX[s.niveau].toLowerCase()}`} : ${metres(s.longueur)}, montée ${s.montee} m et descente ${s.descente} m dans le sens du tracé, de ${Math.round(Math.min(...z))} à ${Math.round(Math.max(...z))} m d'altitude`;
+      $('p-chiffres').textContent = `${GENRES[s.usage === 'vtt' ? 'vtt' : s.ete]}${s.niveau == null ? '' : `, ${NIVEAUX[s.niveau].toLowerCase()}`}${s.sens_unique ? ', sens unique' : ''} : ${metres(s.longueur)}, montée ${s.montee} m et descente ${s.descente} m dans le sens ${s.sens_unique ? 'permis' : 'du tracé'}, de ${Math.round(Math.min(...z))} à ${Math.round(Math.max(...z))} m d'altitude`;
       dessinerProfil();
     }
     // la vue 3D s'arrête au-dessus du profil
@@ -485,6 +530,7 @@ async function demarrer() {
   for (const g of ['route', 'secondaire', 'autre']) relier('voir-' + g, () => { traits[g].visible = $('voir-' + g).checked; });
   relier('voir-noms', () => {});
   relier('voir-barrieres', () => {});
+  relier('voir-sens', () => { for (const f of fleches) f.visible = $('voir-sens').checked; });
   relier('voir-courbes', () => { uSol.courbes.value = +$('voir-courbes').checked; });
   const arbres = () => CLASSES.filter(c => c.case && VEGETATION.includes(c.code));
   function nommerArbres() { $('arbres').textContent = arbres().some(c => c.case.checked) ? 'Retirer les arbres' : 'Remettre les arbres'; }

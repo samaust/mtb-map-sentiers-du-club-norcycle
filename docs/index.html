@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="fr" data-version="c470f517b8">
+<html lang="fr" data-version="ef4d43dc2f">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sentiers Norcycle en 3D</title>
-<script type="application/json" id="versions">{"meta.json": "58f7a8feaf", "terrain.bin": "3f196cc635", "ombrage.png": "dbe540c401", "sentiers.json": "129f94f315", "barrieres.json": "4b9bea6fd2", "points": "bca4121bd2"}</script>
+<script type="application/json" id="versions">{"meta.json": "58f7a8feaf", "terrain.bin": "3f196cc635", "ombrage.png": "dbe540c401", "sentiers.json": "34d0653626", "barrieres.json": "4b9bea6fd2", "points": "bca4121bd2"}</script>
 <script>
 // Le navigateur peut garder une ancienne page : on demande au serveur si elle a changé, et on recharge une seule fois.
 fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.text() : '').then(html => {
@@ -51,6 +51,7 @@ fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.tex
       <label><input type="checkbox" id="voir-secondaire" checked> <span class="voie secondaire">Chemins secondaires</span></label>
       <label><input type="checkbox" id="voir-autre" checked> <span class="voie autre">Autres chemins</span></label>
       <label><input type="checkbox" id="voir-barrieres" checked> Barrières <i class="barriere" aria-hidden="true"></i></label>
+      <label><input type="checkbox" id="voir-sens" checked> Flèches des sens uniques</label>
       <label><input type="checkbox" id="voir-noms" checked> Noms des sentiers</label>
       <label><input type="checkbox" id="voir-courbes"> Courbes de niveau (5 m)</label>
     </fieldset>
@@ -115,6 +116,6 @@ fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.tex
   d.onclick = e => { if (e.target === d) d.close(); };
 }
 </script>
-<script type="module" src="app.js?v=587e7dbb66"></script>
+<script type="module" src="app.js?v=10be11361a"></script>
 </body>
 </html>

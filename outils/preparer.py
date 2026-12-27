@@ -242,7 +242,18 @@ def rabouter(lignes, tolerance=1.0):
     return sorted(lignes, key=len, reverse=True)
 
 
-def poser_sentiers(source_osm, source_fatbike, source_gps, crs, emprise, mnt, vide):
+def orienter(ligne, sens):
+    """Retourne la ligne au besoin pour qu'elle suive le sens permis (y va vers le sud)."""
+    x, y = np.array(ligne)[:, :2].T
+    if sens == "horaire":
+        ok = np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y) > 0
+    else:
+        est, sud = {"nord-ouest": (-1, -1), "nord-est": (1, -1), "sud-ouest": (-1, 1), "sud-est": (1, 1)}[sens]
+        ok = (x[-1] - x[0]) * est + (y[-1] - y[0]) * sud > 0
+    return ligne if ok else ligne[::-1]
+
+
+def poser_sentiers(source_osm, source_fatbike, source_gps, source_sens, crs, emprise, mnt, vide):
     """Projette les chemins, les découpe à l'emprise et les pose sur le sol.
 
     Les tracés GPS remplacent ceux du même nom et du même usage, et ajoutent les sentiers absents."""
@@ -307,6 +318,16 @@ def poser_sentiers(source_osm, source_fatbike, source_gps, crs, emprise, mnt, vi
             sortie.append(g)
         g["lignes"] += chemins
 
+    if source_sens:
+        sens = {(e["nom"], e["usage"]): e["sens"] for e in json.loads(source_sens.read_text())["sentiers"]}
+        for g in sortie:
+            s = sens.pop((g["nom"], g.get("usage")), None)
+            if s:
+                g["sens_unique"] = True
+                g["lignes"] = [orienter(l, s) for l in g["lignes"]]
+        if sens:
+            print("Sens unique sans sentier correspondant :", ", ".join(n for n, _ in sens))
+
     sortie = [g for g in sortie if g["lignes"]]
     for g in sortie:
         longueurs = [np.hypot(*np.diff(np.array(l)[:, :2], axis=0).T).sum() for l in g["lignes"]]
@@ -337,6 +358,7 @@ def main(args=None):
     a.add_argument("--osm", type=Path, default=Path(__file__).parent.parent / "sources/chemins-osm.json")
     a.add_argument("--fatbike", type=Path, default=Path(__file__).parent.parent / "sources/sentiers-fatbike.json")
     a.add_argument("--gps", type=Path, default=Path(__file__).parent.parent / "sources/sentiers-gps.json")
+    a.add_argument("--sens", type=Path, default=Path(__file__).parent.parent / "sources/sens-uniques.json")
     a.add_argument("--barrieres", type=Path, default=Path(__file__).parent.parent / "sources/barrieres.json")
     a.add_argument("--points", type=int, default=6_000_000, help="nombre maximal de points gardés")
     a.add_argument("--epsg", type=int, default=2948, help="utilisé si le fichier LAZ ne déclare rien")
@@ -374,7 +396,7 @@ def main(args=None):
     meta["blocs"], meta["points_hors_sol"] = ecrire_points(lire, mnt, meta, points, a.points)
     meta["points_gardes"] = sum(sum(b["n"]) for b in meta["blocs"])
     (a.sortie / "sentiers.json").write_text(json.dumps(
-        poser_sentiers(a.osm, a.fatbike, a.gps, crs, emprise, mnt, vide), ensure_ascii=False, separators=(",", ":")))
+        poser_sentiers(a.osm, a.fatbike, a.gps, a.sens, crs, emprise, mnt, vide), ensure_ascii=False, separators=(",", ":")))
     (a.sortie / "barrieres.json").write_text(json.dumps(
         poser_barrieres(a.barrieres, crs, emprise, mnt, vide), ensure_ascii=False, separators=(",", ":")))
     (a.sortie / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, separators=(",", ":")))

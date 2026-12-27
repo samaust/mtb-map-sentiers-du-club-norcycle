@@ -53,10 +53,12 @@ def donnees(tmp_path):
     gps = tmp_path / "gps.json"
     gps.write_text(json.dumps({"retires": ["Fermé"], "chemins": trace, "sentiers": [
         {"nom": "Corrigé", "usage": "vtt", "lignes": trace}, {"nom": "Ajouté", "usage": "vtt", "niveau": 3, "lignes": trace}]}))
+    sens = tmp_path / "sens.json"
+    sens.write_text(json.dumps({"sentiers": [{"nom": "Ajouté", "usage": "vtt", "sens": "sud-ouest"}]}))
     bar = tmp_path / "bar.json"
     bar.write_text(json.dumps({"barrieres": [{"lieu": n, **p} for n, p in zip(("dehors", "dedans"), pts)]}))
     preparer.main([str(tmp_path / "a.laz"), "--sortie", str(tmp_path / "s"), "--osm", str(osm),
-                   "--fatbike", str(fat), "--gps", str(gps), "--barrieres", str(bar), "--points", "50000"])
+                   "--fatbike", str(fat), "--gps", str(gps), "--sens", str(sens), "--barrieres", str(bar), "--points", "50000"])
     s = tmp_path / "s"
     return s, json.loads((s / "meta.json").read_text())
 
@@ -125,7 +127,16 @@ def test_traces_gps(donnees):
     for nom, niveau in ("Corrigé", 1), ("Ajouté", 3):
         g = tous[nom]
         assert (g["niveau"], g["longueur"]) == (niveau, 200)
-        assert g["lignes"][0][0][:2] == pytest.approx([100, 350], abs=.1)
+        # « Ajouté » est à sens unique vers l'ouest : son tracé est retourné
+        assert g.get("sens_unique", False) == (nom == "Ajouté")
+        assert g["lignes"][0][-1 if nom == "Ajouté" else 0][:2] == pytest.approx([100, 350], abs=.1)
+
+
+def test_orienter():
+    horaire = [[0, 0], [10, 0], [10, 10], [0, 10], [0, 1]]     # y va vers le sud
+    assert preparer.orienter(horaire, "horaire") == horaire
+    assert preparer.orienter(horaire[::-1], "horaire") == horaire
+    assert preparer.orienter([[0, 0], [5, 9]], "nord-ouest") == [[5, 9], [0, 0]]
 
 
 def test_barrieres(donnees):
