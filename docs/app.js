@@ -9,9 +9,15 @@ const VIDE = 65535;
 const COULEURS = { 1: '#2fa84f', 2: '#2f78e0', 3: '#15171a' };
 const NIVEAUX = { 1: 'Facile', 2: 'Intermédiaire', 3: 'Difficile' };
 const GENRES = { vtt: 'Vélo de montagne', oui: 'Fatbike, suit un sentier d\'été', 'en partie': 'Fatbike, suit en partie des sentiers d\'été', non: 'Fatbike, hiver seulement' };
+// classes des points : codes LAS, couleur. Les points au sol et l'eau forment la surface.
+const VEGETATION = [5, 4, 3], SOL = '#b98d5c', EAU = '#3d92dc';
+const CLASSES = [[64, 'Sentier de vélo', '#ffe14a'], [11, 'Route ou chemin', '#f1efe9'], [6, 'Bâtiment', '#ff4a3d'],
+  [5, 'Végétation, plus de 5 m', '#1f8a4c'], [4, 'Végétation, 2 à 5 m', '#58b84e'], [3, 'Végétation, 0,3 à 2 m', '#a9d67a'],
+  [1, 'Non classé', '#8f929c']].map(([code, nom, couleur]) => ({ code, nom, couleur }));
 const etroit = matchMedia('(max-width:820px)');
 const calme = matchMedia('(prefers-reduced-motion:reduce)');
 const metres = v => v >= 1000 ? (v / 1000).toLocaleString('fr-CA', { maximumFractionDigits: 1 }) + ' km' : Math.round(v) + ' m';
+const compte = n => n >= 1e6 ? (n / 1e6).toLocaleString('fr-CA', { maximumFractionDigits: 1 }) + ' M' : n.toLocaleString('fr-CA');
 const dire = t => { $('etat').textContent = t; };
 
 // empreintes inscrites par outils/versions.py : un fichier modifié change d'adresse et n'est jamais pris dans le cache
@@ -93,6 +99,7 @@ async function demarrer() {
         if(mode==3) c=mix(vec3(.93),vec3(.93,.45,.24),o.b);
         c*=.30+.85*o.r;
         if(mode==0||mode==1) c=mix(c,vec3(.27,.50,.58)*(.55+.55*o.r),o.g);
+        if(mode==4) c=mix(vec3(.725,.553,.361),vec3(.239,.573,.863),o.g)*(.45+.70*o.r);
         if(courbes>.5){
           float a=(p.y+base)/5., d=abs(fract(a-.5)-.5)/max(fwidth(a),1e-5);
           bool maitre=abs(mod(floor(a+.5),5.))<.5;
@@ -194,19 +201,27 @@ async function demarrer() {
   reperes.sort((a, b) => b.longueur - a.longueur);
 
   /* ---------- points ---------- */
-  const uPoints = { mode: { value: 0 }, echelle: { value: 1 }, grain: { value: 1 }, alt: { value: new THREE.Vector2(...amplitude) } };
+  const teintes = Array.from({ length: 65 }, () => new THREE.Vector4(.56, .57, .61, 1));   // par code LAS ; w = 0 : classe cachée
+  const uPoints = { classes: { value: teintes }, mode: { value: 0 }, echelle: { value: 1 }, grain: { value: 1 }, alt: { value: new THREE.Vector2(...amplitude) } };
   const matPoints = new THREE.ShaderMaterial({
     uniforms: uPoints, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc,
-    vertexShader: `attribute vec2 infos; uniform int mode; uniform float echelle,grain; uniform vec2 alt; varying vec3 c; ${rampe}
+    vertexShader: `attribute vec2 infos; attribute float classe; uniform vec4 classes[65]; uniform int mode; uniform float echelle,grain; uniform vec2 alt; varying vec3 c; ${rampe}
       void main(){
+        int k=int(classe+.5);
+        if(classes[k].a<.5){ gl_Position=vec4(2.,2.,2.,1.); gl_PointSize=1.; return; }
         float h=infos.x*.2;
         vec4 m=modelViewMatrix*vec4(position.xzy,1.);
         gl_Position=projectionMatrix*m;
-        gl_PointSize=clamp(echelle*grain/-m.z,1.5,16.);
+        bool auSol=k==64||k==11;
+        gl_PointSize=auSol?clamp(echelle*.55/-m.z,k==64?2.5:1.5,9.):clamp(echelle*grain/-m.z,1.5,16.);
+        // rapproché en profondeur : au-dessus de la surface du sol, et pour un sentier, visible sous les arbres
+        float r=k==64&&-m.z>40.?30.:1.5;
+        if(auSol&&-m.z>r+2.){ vec4 p=projectionMatrix*vec4(m.xyz*(1.+r/m.z),1.); gl_Position.z=p.z/p.w*gl_Position.w; }
         float t=clamp(h/16.,0.,1.);
         c=t<.5?mix(vec3(.13,.24,.18),vec3(.24,.44,.27),t*2.):mix(vec3(.24,.44,.27),vec3(.66,.77,.42),t*2.-1.);
         if(mode==1) c=rampe((position.z*.01-alt.x)/(alt.y-alt.x));
         if(mode==2) c=vec3(.12+.85*infos.y/255.);
+        if(mode==3) c=classes[k].rgb*(.84+.24*fract(sin(dot(position.xy,vec2(12.9898,78.233)))*43758.5453));
       }`,
     fragmentShader: `varying vec3 c; void main(){ vec2 q=gl_PointCoord-.5; if(dot(q,q)>.25) discard; gl_FragColor=vec4(c*(1.1-.5*gl_PointCoord.y),1.); }` });
   const nuage = new THREE.Group();
@@ -233,10 +248,11 @@ async function demarrer() {
     compter();
   }
   function ajouter({ b, n, k }, brut) {
-    if (brut.byteLength !== n * 8) throw new Error(`bloc ${b.id}-${k} : taille inattendue`);
+    if (brut.byteLength !== n * 9) throw new Error(`bloc ${b.id}-${k} : taille inattendue`);
     const g = new THREE.BufferGeometry(), c = meta.bloc * 50;
     g.setAttribute('position', new THREE.BufferAttribute(new Uint16Array(brut, 0, n * 3), 3));
     g.setAttribute('infos', new THREE.BufferAttribute(new Uint8Array(brut, n * 6, n * 2), 2));
+    g.setAttribute('classe', new THREE.BufferAttribute(new Uint8Array(brut, n * 8, n), 1));
     // la géométrie est en cm, axes permutés dans le shader : la sphère est donc fournie à la main
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(c, (b.z[0] + b.z[1]) / 2, c), Math.hypot(c, c, (b.z[1] - b.z[0]) / 2));
     const p = new THREE.Points(g, matPoints);
@@ -470,22 +486,42 @@ async function demarrer() {
   relier('voir-noms', () => {});
   relier('voir-barrieres', () => {});
   relier('voir-courbes', () => { uSol.courbes.value = +$('voir-courbes').checked; });
+  const arbres = () => CLASSES.filter(c => c.case && VEGETATION.includes(c.code));
+  function nommerArbres() { $('arbres').textContent = arbres().some(c => c.case.checked) ? 'Retirer les arbres' : 'Remettre les arbres'; }
+  for (const c of CLASSES.filter(c => meta.classes[c.code])) {
+    const l = document.createElement('label'), i = document.createElement('i');
+    c.case = Object.assign(document.createElement('input'), { type: 'checkbox', checked: true, id: 'classe-' + c.code });
+    i.style.background = c.couleur;
+    l.append(c.case, i, ...[['span', c.nom], ['small', compte(meta.classes[c.code])]].map(([b, t]) => Object.assign(document.createElement(b), { textContent: t })));
+    $('classes').append(l);
+    relier(c.case.id, () => {
+      const v = parseInt(c.couleur.slice(1), 16);
+      teintes[c.code].set((v >> 16) / 255, (v >> 8 & 255) / 255, (v & 255) / 255, +c.case.checked);
+      nommerArbres();
+    });
+  }
+  $('arbres').hidden = !arbres().length;
+  $('arbres').onclick = () => {
+    const oui = !arbres().some(c => c.case.checked);
+    for (const c of arbres()) { c.case.checked = oui; c.case.dispatchEvent(new Event('input')); }
+  };
   relier('mode-points', () => { uPoints.mode.value = +$('mode-points').value; });
   relier('mode-sol', () => {
     const m = uSol.mode.value = +$('mode-sol').value, e = $('echelle');
     const degrade = 'linear-gradient(90deg,#29596b,#5c9985,#ded18f 50%,#cc784a,#f7f2eb)';
-    const bornes = [null, [`${Math.round(meta.alt[0])} m`, `${Math.round(meta.alt[1])} m`], ['0 %', '50 %', '100 % et plus'], ['Mesuré', 'Interpolé']][m];
+    const bornes = [null, [`${Math.round(meta.alt[0])} m`, `${Math.round(meta.alt[1])} m`], ['0 %', '50 %', '100 % et plus'], ['Mesuré', 'Interpolé'], ['Sol', 'Eau']][m];
     e.hidden = !bornes;
     e.replaceChildren();
     if (!bornes) return;
     const barre = document.createElement('b'), texte = document.createElement('span');
-    barre.style.background = m === 3 ? 'linear-gradient(90deg,#ededed 50%,#ed733d 50%)' : degrade;
+    barre.style.background = { 3: 'linear-gradient(90deg,#ededed 50%,#ed733d 50%)', 4: `linear-gradient(90deg,${SOL} 50%,${EAU} 50%)` }[m] ?? degrade;
     texte.append(...bornes.map(b => Object.assign(document.createElement('span'), { textContent: b })));
     e.append(barre, texte);
   });
   $('densite').value = etroit.matches || navigator.maxTouchPoints > 0 && innerWidth < 1100 ? '1' : '3';
   const majPoints = () => {
     nuage.visible = $('voir-points').checked;
+    $('bloc-classes').hidden = !nuage.visible;
     for (const p of nuage.children) p.visible = p.userData.k < niveauMax();
     charger();
   };
@@ -505,7 +541,7 @@ async function demarrer() {
   plier(etroit.matches);
   etroit.addEventListener('change', () => plier(etroit.matches));
 
-  $('provenance').textContent = `Secteur de ${metres(L)} sur ${metres(H)}. ${meta.points_gardes.toLocaleString('fr-CA')} points au-dessus du sol affichés sur ${meta.points_hors_sol.toLocaleString('fr-CA')} ; le relief vient de tous les points au sol des ${meta.points_source.toLocaleString('fr-CA')} points du levé. ${meta.crs}${meta.crs_declare ? '' : ' (supposé)'}.`;
+  $('provenance').textContent = `Secteur de ${metres(L)} sur ${metres(H)}. ${meta.points_gardes.toLocaleString('fr-CA')} points affichés sur ${meta.points_hors_sol.toLocaleString('fr-CA')} hors de la surface du sol ; le relief vient de tous les points au sol des ${meta.points_source.toLocaleString('fr-CA')} points du levé. ${meta.crs}${meta.crs_declare ? '' : ' (supposé)'}.`;
 
   dimensionner();
   const [cible, position] = cadrer(ensemble(), OBLIQUE);
