@@ -636,19 +636,19 @@ async function demarrer() {
   }
   function placerNoms() {
     const l = rendu.domElement.clientWidth, h = rendu.domElement.clientHeight, pris = [];
+    let point = null;                            // le point choisi sur le profil : ni une barrière ni un nom ne le cache
+    if (curseur.visible) { const p = v.copy(curseur.position).project(camera); point = [(p.x + 1) / 2 * l, (1 - p.y) / 2 * h]; }
     // les barrières d'abord : les noms leur laissent la place
     for (const b of barrieres) {
       v.copy(b.ancre); v.y *= monde.scale.y;
       const loin = v.distanceTo(camera.position), dir = v.clone().sub(camera.position).normalize();
       const p = v.clone().project(camera), x = (p.x + 1) / 2 * l, y = (1 - p.y) / 2 * h;
-      const vue = $('voir-barrieres').checked && p.z < 1 && x > 0 && y > 0 && x < l && y < h && !masque(b, dir, loin);
+      const vue = $('voir-barrieres').checked && p.z < 1 && x > 0 && y > 0 && x < l && y < h
+        && !(point && Math.abs(point[0] - x) < 22 && Math.abs(point[1] - y) < 22) && !masque(b, dir, loin);
       b.el.style.visibility = vue ? 'visible' : 'hidden';
       if (vue) { pris.push([x - 12, y - 12, x + 12, y + 12]); b.el.style.transform = `translate(${x - 12}px,${y - 12}px)`; }
     }
-    if (curseur.visible) {                       // un nom ne cache pas le point choisi sur le profil
-      const p = v.copy(curseur.position).project(camera), x = (p.x + 1) / 2 * l, y = (1 - p.y) / 2 * h;
-      pris.push([x - 14, y - 14, x + 14, y + 14]);
-    }
+    if (point) pris.push([point[0] - 14, point[1] - 14, point[0] + 14, point[1] + 14]);
     const montrer = $('voir-noms').checked;
     for (const s of choix ? [choix, ...reperes.filter(r => r !== choix)] : reperes) {
       v.copy(s.ancre); v.y *= monde.scale.y;
@@ -725,7 +725,7 @@ async function demarrer() {
   curseur.renderOrder = 7; curseur.visible = false;
   let hauteur = 0;                               // du curseur, sans l'amplification du relief
   const contour = new THREE.Mesh(curseur.geometry, new THREE.MeshBasicMaterial({ color: '#fff', depthTest: false }));
-  contour.scale.setScalar(1.4); contour.renderOrder = 6;
+  contour.scale.setScalar(1.4); contour.renderOrder = 6.9;   // après tous les points d'arbres (6 à 6,2), juste avant le centre orange
   curseur.add(contour);
   scene.add(curseur);
   function placerScene() {
