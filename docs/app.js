@@ -123,7 +123,7 @@ async function demarrer() {
   // la photo est un peu voilée et terne : couleurs ravivées, les mêmes au sol et sur les arbres
   const raviver = `
     vec3 raviver(vec3 c){ return clamp(mix(vec3(dot(c,vec3(.3,.59,.11))),c,1.45)*1.12-.05,0.,1.); }`;
-  const uSol = { ombre: { value: ombrage }, nature: { value: nature }, intensite: { value: intensite }, classes: { value: teintes }, mode: { value: 0 }, courbes: { value: 0 }, taille: { value: new THREE.Vector2(L, H) },
+  const uSol = { ombre: { value: ombrage }, nature: { value: nature }, intensite: { value: intensite }, classes: { value: teintes }, mode: { value: 0 }, courbes: { value: 0 }, ratio: { value: 1 }, echelle: { value: 1 }, taille: { value: new THREE.Vector2(L, H) },
     alt: { value: new THREE.Vector2(...amplitude) }, base: { value: meta.alt_min }, balade: { value: 0 }, velo: { value: new THREE.Vector4(0, 0, 0, 1) }, photo: { value: null } };
   // un matériau par bloc : seuls changent les carrés de photo détaillée posés dessus (deux sur deux, de l'ouest à l'est puis du nord au sud)
   const matSol = (x, z) => new THREE.ShaderMaterial({
@@ -131,7 +131,7 @@ async function demarrer() {
     vertexShader: `attribute float pente; varying vec3 p; varying float s;
       varying float loin;
       void main(){ p=position; s=pente; vec4 m=modelViewMatrix*vec4(position,1.); loin=-m.z; gl_Position=projectionMatrix*m; }`,
-    fragmentShader: `uniform sampler2D ombre,nature,intensite,photo,fin0,fin1,fin2,fin3; uniform vec4 fins; uniform vec2 coin; uniform vec4 classes[66]; varying float loin; uniform int mode; uniform float courbes,base,balade; uniform vec4 velo; uniform vec2 taille,alt; varying vec3 p; varying float s; ${rampe} ${raviver}
+    fragmentShader: `uniform sampler2D ombre,nature,intensite,photo,fin0,fin1,fin2,fin3; uniform vec4 fins; uniform vec2 coin; uniform vec4 classes[66]; varying float loin; uniform int mode; uniform float courbes,ratio,echelle,base,balade; uniform vec4 velo; uniform vec2 taille,alt; varying vec3 p; varying float s; ${rampe} ${raviver}
       float h(vec2 q){ q=fract(q*vec2(.1031,.1030)); float k=dot(q,q.yx+33.33); q+=k; return fract((q.x+q.y)*q.x*7.13); }
       float bruit(vec2 q){ vec2 i=floor(q),f=fract(q); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
       // d : distance au bord d'une zone, plus de .502 dedans ; bord net à toutes les échelles
@@ -170,9 +170,15 @@ async function demarrer() {
           c=mix(c,classes[64].rgb*(.45+.70*o.r),voies.r*balade);   // la cime des arbres cache le sentier : on le peint pour rouler dessus
         }
         if(courbes>.5){
-          float a=(p.y+base)/5., d=abs(fract(a-.5)-.5)/max(fwidth(a),1e-5);
-          bool maitre=abs(mod(floor(a+.5),5.))<.5;
-          c=mix(c,vec3(.25,.17,.10),(1.-smoothstep(maitre?.8:.3,maitre?1.8:1.2,d))*(maitre?.75:.45)*(1.-o.g));
+          // largeurs en pixels de la page, pour que le trait reste aussi large sur un écran très dense
+          float a=(p.y+base)/5., g=max(length(vec2(dFdx(a),dFdy(a)))*ratio,1e-5), d=abs(fract(a-.5)-.5)/g;
+          bool maitre=mod(floor(a+.5),5.)<.5;
+          float demi=maitre?1.7:1., flou=.5/ratio;
+          // de loin, seuls restent les traits des 25 m ; dans une falaise, ceux qui se touchent s'effacent
+          float entre=(maitre?5.:1.)/g, vu=smoothstep(2.,4.,entre)*(1.-o.g);
+          if(!maitre) vu*=smoothstep(1.5,3.,5.*echelle/(ratio*loin));
+          c=mix(c,vec3(1.,.97,.88),(1.-smoothstep(demi+1.-flou,demi+1.+flou,d))*.6*vu*smoothstep(4.,8.,entre));   // liseré pâle : le trait ressort aussi sur un sol foncé
+          c=mix(c,vec3(.17,.09,.04),(1.-smoothstep(demi-flou,demi+flou,d))*.92*vu);
         }
         vec2 r=p.xz-velo.xy; r=vec2(r.x*velo.w-r.y*velo.z,r.x*velo.z+r.y*velo.w)/vec2(.26,.80);   // ombre du vélo
         c*=1.-.55*balade*exp(-dot(r,r)*1.4);
@@ -670,9 +676,9 @@ async function demarrer() {
     rendu.setSize(l, h);
     camera.aspect = l / h;
     camera.updateProjectionMatrix();
-    uFleches.ratio.value = rendu.getPixelRatio();
+    uFleches.ratio.value = uSol.ratio.value = rendu.getPixelRatio();
     uFleches.ecran.value.set(l, h).multiplyScalar(rendu.getPixelRatio());
-    uFleches.echelle.value = uPoints.echelle.value = h * rendu.getPixelRatio() / (2 * Math.tan(camera.fov * Math.PI / 360));
+    uFleches.echelle.value = uPoints.echelle.value = uSol.echelle.value = h * rendu.getPixelRatio() / (2 * Math.tan(camera.fov * Math.PI / 360));
     demander();
   }
   const fond = () => { rendu.setClearColor(getComputedStyle($('scene')).backgroundColor); demander(); };
