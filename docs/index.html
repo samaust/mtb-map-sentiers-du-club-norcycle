@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr" data-version="0b3eb7e8c1">
+<html lang="fr" data-version="4402f842c0">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -35,9 +35,9 @@ fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.tex
   <div id="contenu">
     <p id="etat" role="status">Chargement du relief…</p>
     <div id="depart">
-      <label>Balade à vélo <select id="b-sentier"></select></label>
-      <button id="b-rouler">Rouler sur ce sentier</button>
-      <p id="b-erreur" role="alert" hidden>La balade n'a pas pu être chargée. Réessayez.</p>
+      <label>Sentier <select id="b-sentier"></select></label>
+      <button id="b-rouler">Rouler à vélo</button>
+      <p id="b-erreur" role="alert" hidden>Le mode « Rouler à vélo » n'a pas pu être chargé. Réessayez.</p>
     </div>
     <fieldset id="usages">
       <legend>Sentiers à afficher</legend>
@@ -100,7 +100,7 @@ fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.tex
       Tracés : © <a href="https://www.openstreetmap.org/copyright">contributeurs OpenStreetMap</a>, ODbL ; Samuel Austin pour les données GPS des sentiers et des barrières. Ils peuvent s'écarter de quelques mètres du vrai sentier. Niveaux de difficulté d'été : <a href="https://www.trailforks.com/region/sentiers-du-club-norcycle/">Trailforks</a> et panneau du club.</p>
       <p>Photo aérienne : © Gouvernement du Québec, <a href="https://www.donneesquebec.ca/recherche/dataset/imagerie-orthorectifiee-du-quebec">imagerie orthorectifiée</a> de l'inventaire écoforestier, <a href="https://creativecommons.org/licenses/by/4.0/deed.fr">CC BY 4.0</a>, découpée et recomprimée.</p>
       <p>Fatbike : Oupelaï et quelques raccords sont relevés sur la <a href="https://norcycle.myshopify.com/pages/etat-des-sentiers">carte d'hiver du club</a>, qui donne aussi l'état des sentiers. Écart possible : 15 m.</p>
-      <p>Balade : vélo d'après <a href="https://sketchfab.com/3d-models/mountain-bike-mtb-low-poly-853eacaf1a4f4f99816aa2dd54dd2ae5">Mountain Bike (MTB) Low Poly</a> de guillaumemariette156, cycliste d'après <a href="https://sketchfab.com/3d-models/low-poly-test-dummy-2f0d22a321d846eb80bf7497a527c5d2">Low-poly test dummy.</a> de HipDaMaster, tous deux <a href="https://creativecommons.org/licenses/by/4.0/deed.fr">CC BY 4.0</a>, modifiés : mis à l'échelle, pédales et rayons ajoutés, cycliste articulé, bras allongés, couleurs ajustées.</p>
+      <p>Rouler à vélo : vélo d'après <a href="https://sketchfab.com/3d-models/mountain-bike-mtb-low-poly-853eacaf1a4f4f99816aa2dd54dd2ae5">Mountain Bike (MTB) Low Poly</a> de guillaumemariette156, cycliste d'après <a href="https://sketchfab.com/3d-models/low-poly-test-dummy-2f0d22a321d846eb80bf7497a527c5d2">Low-poly test dummy.</a> de HipDaMaster, tous deux <a href="https://creativecommons.org/licenses/by/4.0/deed.fr">CC BY 4.0</a>, modifiés : mis à l'échelle, pédales et rayons ajoutés, cycliste articulé, bras allongés, couleurs ajustées.</p>
     </footer>
   </div>
 </aside>
@@ -118,7 +118,7 @@ fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.tex
   <header><h2 id="p-nom"></h2><p id="p-chiffres"></p><button id="p-rouler">Rouler à vélo</button><button id="p-fermer">Fermer</button></header>
   <svg id="p-svg" role="img" aria-label="Profil d'altitude"></svg>
 </section>
-<section id="barre" aria-label="Lecture de la balade">
+<section id="barre" aria-label="Rouler à vélo : lecture">
   <div id="commandes">
     <button id="b-jouer" data-icone="lecture">Lecture</button>
     <button id="b-inverser" aria-pressed="false">Inverser le sens</button>
@@ -148,6 +148,6 @@ fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.tex
   d.onclick = e => { if (e.target === d) d.close(); };
 }
 </script>
-<script type="module" src="app.js?v=a4b5416839"></script>
+<script type="module" src="app.js?v=f17e38d821"></script>
 </body>
 </html>
