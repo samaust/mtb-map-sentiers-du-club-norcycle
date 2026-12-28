@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="fr" data-version="0b7481151a">
+<html lang="fr" data-version="aac2653db6">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sentiers Norcycle en 3D</title>
-<script type="application/json" id="versions">{"meta.json": "a4c68beb71", "terrain.bin": "90465b3654", "ombrage.png": "8603afee47", "nature.png": "4789b82fd5", "intensite.png": "d161bcd190", "sentiers.json": "7bd07d2b57", "barrieres.json": "f5c623c915", "parcours.json": "95305f0163", "velo.json": "e088d2021e", "arbres": "779a568cfd"}</script>
+<script type="application/json" id="versions">{"meta.json": "a4c68beb71", "terrain.bin": "90465b3654", "ombrage.png": "8603afee47", "nature.png": "4789b82fd5", "intensite.png": "d161bcd190", "sentiers.json": "7bd07d2b57", "barrieres.json": "f5c623c915", "parcours.json": "95305f0163", "velo.json": "e088d2021e", "arbres": "779a568cfd", "photo": "48be22668e"}</script>
 <script>
 // Le navigateur peut garder une ancienne page : on demande au serveur si elle a changé, et on recharge une seule fois.
 fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.text() : '').then(html => {
@@ -16,7 +16,7 @@ fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.tex
 </script>
 <meta name="claude:search" content="Carte 3D des sentiers de vélo de montagne du club Norcycle à Sept-Îles, sur le relief et le nuage de points Lidar. On tourne, on zoome, on affiche les sentiers de vélo de montagne, de fatbike ou les deux, et on choisit un sentier pour voir son tracé et son profil d'altitude. On peut aussi rouler sur un sentier, vu de derrière un cycliste, avec le profil comme barre de lecture. Relief clair, points colorés par classe (sentier, route, bâtiment, végétation) et panneau bleu lac.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600&display=swap">
-<link rel="stylesheet" href="style.css?v=a3e4e227a3">
+<link rel="stylesheet" href="style.css?v=1c776908e6">
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
 "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}
@@ -61,12 +61,14 @@ fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.tex
       <label class="champ">Couleur
         <select id="mode-sol">
           <option value="4">Classes</option>
+          <option value="5">Photo aérienne</option>
           <option value="0">Relief ombré</option>
           <option value="1">Altitude</option>
           <option value="2">Pente</option>
           <option value="3">Sol mesuré ou interpolé</option>
         </select></label>
       <p id="echelle" hidden></p>
+      <p id="aide-photo" hidden><span id="etat-photo" role="status"></span> Photo du 30 août 2024, 20 cm par pixel. Les arbres y sont à plat sur le sol ; « Retirer les arbres », plus bas, la dégage.</p>
       <div id="surfaces" class="classes" role="group" aria-label="Classes de la surface"></div>
       <label><input type="checkbox" id="voir-courbes"> Courbes de niveau (5 m)</label>
       <label class="champ">Relief amplifié <output id="ex-valeur">1×</output>
@@ -95,6 +97,7 @@ fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.tex
       <p>Lidar : © Gouvernement du Québec, <a href="https://creativecommons.org/licenses/by/4.0/deed.fr">CC BY 4.0</a>, données reclassées, positions des arbres arrondies à 5 cm.
       Classement par règles et cartes, sans vérification sur le terrain ; là où le Lidar ne montre pas un sentier, sa place est choisie d'après le GPS. Le nombre à côté d'une classe compte tous les points du levé.
       Tracés : © <a href="https://www.openstreetmap.org/copyright">contributeurs OpenStreetMap</a>, ODbL ; Samuel Austin pour les données GPS des sentiers et des barrières. Ils peuvent s'écarter de quelques mètres du vrai sentier. Niveaux de difficulté d'été : <a href="https://www.trailforks.com/region/sentiers-du-club-norcycle/">Trailforks</a> et panneau du club.</p>
+      <p>Photo aérienne : © Gouvernement du Québec, <a href="https://www.donneesquebec.ca/recherche/dataset/imagerie-orthorectifiee-du-quebec">imagerie orthorectifiée</a> de l'inventaire écoforestier, <a href="https://creativecommons.org/licenses/by/4.0/deed.fr">CC BY 4.0</a>, découpée et recomprimée.</p>
       <p>Fatbike : Oupelaï et quelques raccords sont relevés sur la <a href="https://norcycle.myshopify.com/pages/etat-des-sentiers">carte d'hiver du club</a>, qui donne aussi l'état des sentiers. Écart possible : 15 m.</p>
       <p>Balade : vélo d'après <a href="https://sketchfab.com/3d-models/mountain-bike-mtb-low-poly-853eacaf1a4f4f99816aa2dd54dd2ae5">Mountain Bike (MTB) Low Poly</a> de guillaumemariette156, cycliste d'après <a href="https://sketchfab.com/3d-models/low-poly-test-dummy-2f0d22a321d846eb80bf7497a527c5d2">Low-poly test dummy.</a> de HipDaMaster, tous deux <a href="https://creativecommons.org/licenses/by/4.0/deed.fr">CC BY 4.0</a>, modifiés : mis à l'échelle, pédales et rayons ajoutés, cycliste articulé, bras allongés, couleurs ajustées.</p>
     </footer>
@@ -144,6 +147,6 @@ fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.tex
   d.onclick = e => { if (e.target === d) d.close(); };
 }
 </script>
-<script type="module" src="app.js?v=8b2305df5e"></script>
+<script type="module" src="app.js?v=0c8b8da7a4"></script>
 </body>
 </html>

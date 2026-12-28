@@ -28,6 +28,12 @@ Placer les tuiles dans `tuiles-laz`, puis, avec Python 3 :
 
 Le résultat va dans `docs/donnees`, qui est déjà dans le dépôt : cette étape ne sert qu'à le refaire. Tous les points de végétation et de bâtiment sont gardés ; l'option `--points` ne limite que les points non classés (1 million par défaut).
 
+La photo aérienne du sol se refait à part, une fois `docs/donnees/meta.json` en place :
+
+    python outils/photo.py
+
+Ce script lit l'orthomosaïque 2024 de l'inventaire écoforestier dans le [service Web du ministère](https://www.donneesquebec.ca/recherche/dataset/imagerie-orthorectifiee-du-quebec), carré par carré, et garde les originaux dans `photos-source` (environ 230 Mo, hors du dépôt).
+
 Après tout changement dans `docs`, données comprises, lancer aussi :
 
     python outils/versions.py
@@ -43,6 +49,7 @@ Puis ouvrir http://localhost:8000. La page charge three.js depuis jsDelivr, il f
 ## Ce que montre la carte
 
 - **Le sol** est une surface au pas de 2 m, ombrée à 1 m, faite des points classés sol (2), eau (9), route (11), sentier (64) et piste de ski (65). Dans la couleur « Classes », celle du départ, les sentiers, les routes, les pistes de ski et l'eau y sont peints avec des bords nets, sur un sol nuancé par l'intensité du retour Lidar ; une case cache chacune des trois voies. Les petits trous sont interpolés, et la couleur « Sol mesuré ou interpolé » montre où. À plus de 25 m d'un point mesuré, la surface est laissée vide, sauf sur l'eau, prolongée à plat.
+- **La photo aérienne** est une couleur du sol, au choix. Prise le 30 août 2024, à 20 cm par pixel, elle couvre tout le secteur, dans la même projection que le Lidar : les routes et les rives s'y superposent à un ou deux mètres près. La page charge une image d'ensemble à 1 m par pixel (1,4 Mo), puis des carrés de 250 m à pleine résolution là où la vue s'approche ; rien n'est téléchargé tant que cette couleur n'est pas choisie. Les arbres y sont à plat sur le sol et cachent la plupart des sentiers ; pendant la balade, le sentier est donc peint par-dessus.
 - **Les points** montrent ce qui dépasse du sol, coloré par classe : bâtiment (6), végétation basse, moyenne et haute (3, 4, 5). Les points non classés (1) n'apparaissent qu'à plus de 60 cm du sol, et leur case est décochée au départ. Le bruit (classes 7 et 18) est écarté.
 - **Les arbres** y sont tous : les 31,2 millions de points de végétation, arrondis à 5 cm, sans leur intensité. `outils/arbres.py` les range en cubes emboîtés (octree), de 3,2 m à 5 cm de côté, où chaque niveau ne fait que découper le précédent : environ 2 octets par point avec la classe, 66 Mo en tout dans `docs/donnees/arbres`. La page choisit pour chaque carré de 205 m le niveau dont les cubes font environ un pixel, et ne télécharge que ce niveau et les précédents. L'image reste ainsi proche de celle de tous les points : environ 2,5 Mo d'arbres pour la vue d'ensemble sur un ordinateur, 0,5 Mo sur un téléphone. `docs/decodeur.js` décode les cubes hors du fil d'affichage.
 - **La fluidité** : vu de loin, le sol a environ six fois moins de triangles, mais les sentiers, les routes, les pistes de ski et l'eau y gardent toujours au moins un pixel de large. Pendant un mouvement, si l'appareil peine, la page dessine moins de points, puis une image moins fine ; tout revient à l'arrêt. « Quantité » fixe le nombre maximal de points d'arbres : 2, 5 ou 12 millions.
@@ -65,6 +72,7 @@ Les tracés sont dans `sources/chemins-osm.json`, avec la requête Overpass qui 
 ## Licences
 
 - Lidar : © Gouvernement du Québec, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.fr). Données modifiées : reclassées, filtrées, arrondies et converties.
+- Photo aérienne : [imagerie orthorectifiée](https://www.donneesquebec.ca/recherche/dataset/imagerie-orthorectifiee-du-quebec) de l'inventaire écoforestier 2024, © Gouvernement du Québec, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.fr). Images modifiées : découpées et recomprimées.
 - Tracés : © contributeurs OpenStreetMap, [ODbL](https://opendatacommons.org/licenses/odbl/) ; Samuel Austin pour les données GPS des sentiers et des barrières.
 - Carte des droits fonciers : MRNF, © Gouvernement du Québec ; rôle d'évaluation 2026 ; Ville de Sept-Îles, règlement 2022-528 et matrice graphique (Géocentralis) ; mêmes tracés que ci-dessus. Consulté le 26 décembre 2026.
 - Code : Apache 2.0.
