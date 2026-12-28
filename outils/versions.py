@@ -14,7 +14,7 @@ from pathlib import Path
 
 DOCS = Path(__file__).parent.parent / "docs"
 PAGE = ("style.css", "app.js", "balade.js", "decodeur.js", "carte-droits-fonciers.png")
-DONNEES = ("meta.json", "terrain.bin", "ombrage.png", "nature.png", "intensite.png", "sentiers.json", "barrieres.json", "parcours.json", "velo.json", "arbres")
+DONNEES = ("meta.json", "terrain.bin", "ombrage.png", "nature.png", "intensite.png", "sentiers.json", "barrieres.json", "parcours.json", "velo.json", "arbres", "photo")
 
 
 def empreinte(chemin):
