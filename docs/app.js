@@ -414,9 +414,9 @@ async function demarrer() {
         c=t<.5?mix(vec3(.13,.24,.18),vec3(.24,.44,.27),t*2.):mix(vec3(.24,.44,.27),vec3(.66,.77,.42),t*2.-1.);
         if(mode==1) c=rampe((altitude-alt.x)/(alt.y-alt.x));
         if(mode==2&&lum>=0.) c=vec3(.12+.85*lum);
-        if(mode==3||mode==2&&lum<0.) c=classes[k].rgb*(.84+.24*fract(sin(dot(lieu.xz,vec2(12.9898,78.233)))*43758.5453));
-        // photo vue d'en haut : chaque point prend la couleur du pixel au-dessus de lui ; plus sombre vers le pied des arbres, que la photo ne voit pas
-        if(mode==4) c=raviver(textureLod(photo,(modelMatrix*vec4(lieu,1.)).xz/taille+.5,flou).rgb)*(k==5?mix(.62,1.08,clamp(h/9.,0.,1.)):1.);
+        if(mode==3||mode==2&&lum<0.||mode==4&&balade>.5) c=classes[k].rgb*(.84+.24*fract(sin(dot(lieu.xz,vec2(12.9898,78.233)))*43758.5453));
+        // photo vue d'en haut : chaque point prend la couleur du pixel au-dessus de lui ; plus sombre vers le pied des arbres, que la photo ne voit pas ; en balade, trop près pour la photo, les couleurs des classes
+        if(mode==4&&balade<.5) c=raviver(textureLod(photo,(modelMatrix*vec4(lieu,1.)).xz/taille+.5,flou).rgb)*(k==5?mix(.62,1.08,clamp(h/9.,0.,1.)):1.);
       }`,
     fragmentShader: `varying vec3 c; void main(){ vec2 q=gl_PointCoord-.5; if(dot(q,q)>.25) discard; gl_FragColor=vec4(c*(1.1-.5*gl_PointCoord.y),1.); }` });
   const matArbres = NIVEAU.map(cote => matiere('attribute vec4 cube; uniform float cote;', `
