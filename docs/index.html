@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr" data-version="aac2653db6">
+<html lang="fr" data-version="d50a3765f9">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -68,7 +68,7 @@ fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.tex
           <option value="3">Sol mesuré ou interpolé</option>
         </select></label>
       <p id="echelle" hidden></p>
-      <p id="aide-photo" hidden><span id="etat-photo" role="status"></span> Photo du 30 août 2024, 20 cm par pixel. Les arbres y sont à plat sur le sol ; « Retirer les arbres », plus bas, la dégage.</p>
+      <p id="aide-photo" hidden><span id="etat-photo" role="status"></span> Photo du 30 août 2024, 20 cm par pixel. Couleurs ravivées. Les arbres y sont à plat sur le sol : donnez aussi cette couleur aux points, plus bas, ou retirez les arbres.</p>
       <div id="surfaces" class="classes" role="group" aria-label="Classes de la surface"></div>
       <label><input type="checkbox" id="voir-courbes"> Courbes de niveau (5 m)</label>
       <label class="champ">Relief amplifié <output id="ex-valeur">1×</output>
@@ -80,6 +80,7 @@ fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.tex
       <label class="champ">Couleur
         <select id="mode-points">
           <option value="3">Classes</option>
+          <option value="4">Photo aérienne</option>
           <option value="0">Hauteur au-dessus du sol</option>
           <option value="1">Altitude</option>
           <option value="2">Intensité du retour</option>
@@ -147,6 +148,6 @@ fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.tex
   d.onclick = e => { if (e.target === d) d.close(); };
 }
 </script>
-<script type="module" src="app.js?v=0c8b8da7a4"></script>
+<script type="module" src="app.js?v=ad5450ee09"></script>
 </body>
 </html>
