@@ -120,6 +120,9 @@ async function demarrer() {
       vec3 a=vec3(.16,.35,.42),b=vec3(.36,.60,.52),c=vec3(.87,.82,.56),d=vec3(.80,.47,.29),e=vec3(.97,.95,.92);
       return t<.25?mix(a,b,t*4.):t<.5?mix(b,c,t*4.-1.):t<.75?mix(c,d,t*4.-2.):mix(d,e,t*4.-3.);
     }`;
+  // la photo est un peu voilée et terne : couleurs ravivées, les mêmes au sol et sur les arbres
+  const raviver = `
+    vec3 raviver(vec3 c){ return clamp(mix(vec3(dot(c,vec3(.3,.59,.11))),c,1.45)*1.12-.05,0.,1.); }`;
   const uSol = { ombre: { value: ombrage }, nature: { value: nature }, intensite: { value: intensite }, classes: { value: teintes }, mode: { value: 0 }, courbes: { value: 0 }, ratio: { value: 1 }, echelle: { value: 1 }, taille: { value: new THREE.Vector2(L, H) },
     alt: { value: new THREE.Vector2(...amplitude) }, base: { value: meta.alt_min }, balade: { value: 0 }, velo: { value: new THREE.Vector4(0, 0, 0, 1) }, photo: { value: null } };
   // un matériau par bloc : seuls changent les carrés de photo détaillée posés dessus (deux sur deux, de l'ouest à l'est puis du nord au sud)
@@ -128,7 +131,7 @@ async function demarrer() {
     vertexShader: `attribute float pente; varying vec3 p; varying float s;
       varying float loin;
       void main(){ p=position; s=pente; vec4 m=modelViewMatrix*vec4(position,1.); loin=-m.z; gl_Position=projectionMatrix*m; }`,
-    fragmentShader: `uniform sampler2D ombre,nature,intensite,photo,fin0,fin1,fin2,fin3; uniform vec4 fins; uniform vec2 coin; uniform vec4 classes[66]; varying float loin; uniform int mode; uniform float courbes,ratio,echelle,base,balade; uniform vec4 velo; uniform vec2 taille,alt; varying vec3 p; varying float s; ${rampe}
+    fragmentShader: `uniform sampler2D ombre,nature,intensite,photo,fin0,fin1,fin2,fin3; uniform vec4 fins; uniform vec2 coin; uniform vec4 classes[66]; varying float loin; uniform int mode; uniform float courbes,ratio,echelle,base,balade; uniform vec4 velo; uniform vec2 taille,alt; varying vec3 p; varying float s; ${rampe} ${raviver}
       float h(vec2 q){ q=fract(q*vec2(.1031,.1030)); float k=dot(q,q.yx+33.33); q+=k; return fract((q.x+q.y)*q.x*7.13); }
       float bruit(vec2 q){ vec2 i=floor(q),f=fract(q); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
       // d : distance au bord d'une zone, plus de .502 dedans ; bord net à toutes les échelles
@@ -163,6 +166,7 @@ async function demarrer() {
           c=texture2D(photo,q/taille).rgb;
           vec2 r=(q-coin)/250.;
           poser(c,fin0,r,fins.x); poser(c,fin1,r-vec2(1,0),fins.y); poser(c,fin2,r-vec2(0,1),fins.z); poser(c,fin3,r-vec2(1,1),fins.w);
+          c=raviver(c);
           c=mix(c,classes[64].rgb*(.45+.70*o.r),voies.r*balade);   // la cime des arbres cache le sentier : on le peint pour rouler dessus
         }
         if(courbes>.5){
@@ -398,17 +402,17 @@ async function demarrer() {
   const TOLERANCE = [1.5, 1.5, 1.5, 1.5, 2];     // taille permise d'un cube à l'écran, en pixels, avant de passer au niveau suivant
   const BUDGET = { 1: 2e6, 2: 5e6, 3: 12e6 };    // points dessinés au plus
   const uPoints = { classes: { value: teintes }, mode: { value: 0 }, echelle: { value: 1 }, alt: { value: new THREE.Vector2(...amplitude) },
-    balade: { value: 0 }, devant: { value: new THREE.Vector3(0, 0, -5) } };
+    balade: { value: 0 }, devant: { value: new THREE.Vector3(0, 0, -5) }, photo: uSol.photo, taille: uSol.taille };
   // lecture : ce qui distingue les arbres (cubes) des autres points ; donne lieu, k (classe), h (hauteur), lum (intensité) et taille (m)
   const matiere = (entete, lecture, plus = {}) => new THREE.ShaderMaterial({
     uniforms: { ...uPoints, ...plus }, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc,
-    vertexShader: `${entete} uniform vec4 classes[66]; uniform int mode; uniform float echelle,balade; uniform vec3 devant; uniform vec2 alt; varying vec3 c; ${rampe}
+    vertexShader: `${entete} uniform vec4 classes[66]; uniform int mode; uniform float echelle,balade; uniform vec3 devant; uniform vec2 alt,taille; uniform sampler2D photo; varying vec3 c; ${rampe} ${raviver}
       void main(){
-        vec3 lieu; int k; float h,lum,taille,altitude; ${lecture}
+        vec3 lieu; int k; float h,lum,diametre,altitude,flou=0.; ${lecture}
         if(classes[k].a<.5){ gl_Position=vec4(2.,2.,2.,1.); gl_PointSize=1.; return; }
         vec4 m=modelViewMatrix*vec4(lieu,1.);
         gl_Position=projectionMatrix*m;
-        gl_PointSize=clamp(echelle*taille/-m.z,1.5,balade>.5?26.:16.);
+        gl_PointSize=clamp(echelle*diametre/-m.z,1.5,balade>.5?26.:16.);
         if(balade>.5&&-m.z<-devant.z+.4&&(-m.z<1.2||length(m.xy-devant.xy*(m.z/devant.z))<1.1)){   // rien ne se place entre la caméra et le cycliste
           gl_Position=vec4(2.,2.,2.,1.); gl_PointSize=1.; return;
         }
@@ -416,14 +420,16 @@ async function demarrer() {
         c=t<.5?mix(vec3(.13,.24,.18),vec3(.24,.44,.27),t*2.):mix(vec3(.24,.44,.27),vec3(.66,.77,.42),t*2.-1.);
         if(mode==1) c=rampe((altitude-alt.x)/(alt.y-alt.x));
         if(mode==2&&lum>=0.) c=vec3(.12+.85*lum);
-        if(mode==3||mode==2&&lum<0.) c=classes[k].rgb*(.84+.24*fract(sin(dot(lieu.xz,vec2(12.9898,78.233)))*43758.5453));
+        if(mode==3||mode==2&&lum<0.||mode==4&&balade>.5) c=classes[k].rgb*(.84+.24*fract(sin(dot(lieu.xz,vec2(12.9898,78.233)))*43758.5453));
+        // photo vue d'en haut : chaque point prend la couleur du pixel au-dessus de lui ; plus sombre vers le pied des arbres, que la photo ne voit pas ; en balade, trop près pour la photo, les couleurs des classes
+        if(mode==4&&balade<.5) c=raviver(textureLod(photo,(modelMatrix*vec4(lieu,1.)).xz/taille+.5,flou).rgb)*(k==5?mix(.62,1.08,clamp(h/9.,0.,1.)):1.);
       }`,
     fragmentShader: `varying vec3 c; void main(){ vec2 q=gl_PointCoord-.5; if(dot(q,q)>.25) discard; gl_FragColor=vec4(c*(1.1-.5*gl_PointCoord.y),1.); }` });
   const matArbres = NIVEAU.map(cote => matiere('attribute vec4 cube; uniform float cote;', `
-        lieu=cube.xzy; altitude=lieu.y*.025; h=floor(cube.w/256.); k=int(cube.w-h*256.+.5); h*=.2; lum=-1.;
-        taille=max(balade>.5?.30:${FEUILLE},cote*1.15);`, { cote: { value: cote } }));
+        lieu=cube.xzy; altitude=lieu.y*.025; h=floor(cube.w/256.); k=int(cube.w-h*256.+.5); h*=.2; lum=-1.; flou=log2(max(cote,1.));
+        diametre=max(balade>.5?.30:${FEUILLE},cote*1.15);`, { cote: { value: cote } }));
   const matAutres = matiere('attribute vec2 infos; attribute float classe;', `
-        lieu=position; altitude=lieu.y; k=int(classe+.5); h=infos.x*.2; lum=infos.y/255.; taille=balade>.5?.5:.7;`);
+        lieu=position; altitude=lieu.y; k=int(classe+.5); h=infos.x*.2; lum=infos.y/255.; diametre=balade>.5?.5:.7;`);
   const nuage = new THREE.Group();
   monde.add(nuage);
 
@@ -862,20 +868,23 @@ async function demarrer() {
     const oui = !arbres().some(c => c.case.checked);
     for (const c of arbres()) { c.case.checked = oui; c.case.dispatchEvent(new Event('input')); }
   };
-  relier('mode-points', () => { uPoints.mode.value = +$('mode-points').value; $('sans-intensite').hidden = uPoints.mode.value !== 2; });
-  relier('mode-sol', () => {
-    const m = +$('mode-sol').value, e = $('echelle');
-    uSol.mode.value = m === 5 && !uSol.photo.value ? 0 : m;      // relief ombré en attendant la photo
-    $('aide-photo').hidden = m !== 5;
-    if (m === 5 && !photo) {
+  // La photo sert au sol et aux points : chargée une fois, au premier choix. En attendant, l'ancienne couleur reste.
+  function appliquerPhoto() {
+    const ms = +$('mode-sol').value, mp = +$('mode-points').value, prete = !!uSol.photo.value;
+    uSol.mode.value = ms === 5 && !prete ? 0 : ms;
+    uPoints.mode.value = mp === 4 && !prete ? 3 : mp;
+    if ((ms === 5 || mp === 4) && !photo) {
       $('etat-photo').textContent = 'Chargement de la photo…';
-      photo = lirePhoto('photo/ensemble.webp').then(t => {
-        uSol.photo.value = t; $('etat-photo').textContent = '';
-        if (+$('mode-sol').value === 5) uSol.mode.value = 5;
-        changer();
-      }).catch(e => { console.error(e); photo = null; $('etat-photo').textContent = "La photo n'a pas pu être chargée."; });
+      photo = lirePhoto('photo/ensemble.webp').then(t => { uSol.photo.value = t; $('etat-photo').textContent = ''; appliquerPhoto(); })
+        .catch(e => { console.error(e); photo = null; $('etat-photo').textContent = "La photo n'a pas pu être chargée."; });
     }
     changer();
+  }
+  relier('mode-points', () => { appliquerPhoto(); $('sans-intensite').hidden = uPoints.mode.value !== 2; });
+  relier('mode-sol', () => {
+    const m = +$('mode-sol').value, e = $('echelle');
+    appliquerPhoto();
+    $('aide-photo').hidden = m !== 5;
     const degrade = 'linear-gradient(90deg,#29596b,#5c9985,#ded18f 50%,#cc784a,#f7f2eb)';
     const bornes = [null, [`${Math.round(meta.alt[0])} m`, `${Math.round(meta.alt[1])} m`], ['0 %', '50 %', '100 % et plus'], ['Mesuré', 'Interpolé'], ['Sol', 'Eau']][m];
     e.hidden = !bornes;
