@@ -19,14 +19,14 @@ Les tuiles LAZ (1 km sur 1 km) se téléchargent dans la version [lidar-v1](http
 
 Ces dates viennent de l'heure GPS des points. L'en-tête des fichiers donne une autre date, le 14 janvier 2025 : c'est celle de leur création.
 
-La carte part de ces tuiles reclassées avec les scripts de [pcd-classification](https://github.com/samaust/pcd-classification), qui séparent la végétation en trois hauteurs, les bâtiments, les routes, les sentiers et les pistes de ski. `preparer.py` accepte aussi les tuiles d'origine : la carte montre alors tous les points hors sol comme « non classés ».
+La carte part de ces tuiles reclassées avec les scripts de [pcd-classification](https://github.com/samaust/pcd-classification), qui séparent la végétation en trois hauteurs, les bâtiments, les routes, les sentiers et les pistes de ski. `preparer.py` accepte aussi les tuiles d'origine : la carte montre alors les points hors sol comme « non classés », sans niveaux de détail.
 
 Placer les tuiles dans `tuiles-laz`, puis, avec Python 3 :
 
     pip install -r outils/requirements.txt
     python outils/preparer.py tuiles-laz/*.laz
 
-Le résultat va dans `docs/donnees`, qui est déjà dans le dépôt : cette étape ne sert qu'à le refaire. L'option `--points` règle le nombre maximal de points gardés (6 millions par défaut, 9 octets chacun).
+Le résultat va dans `docs/donnees`, qui est déjà dans le dépôt : cette étape ne sert qu'à le refaire. Tous les points de végétation et de bâtiment sont gardés ; l'option `--points` ne limite que les points non classés (1 million par défaut).
 
 Après tout changement dans `docs`, données comprises, lancer aussi :
 
@@ -43,7 +43,9 @@ Puis ouvrir http://localhost:8000. La page charge three.js depuis jsDelivr, il f
 ## Ce que montre la carte
 
 - **Le sol** est une surface au pas de 2 m, ombrée à 1 m, faite des points classés sol (2), eau (9), route (11), sentier (64) et piste de ski (65). Dans la couleur « Classes », celle du départ, les sentiers, les routes, les pistes de ski et l'eau y sont peints avec des bords nets, sur un sol nuancé par l'intensité du retour Lidar ; une case cache chacune des trois voies. Les petits trous sont interpolés, et la couleur « Sol mesuré ou interpolé » montre où. À plus de 25 m d'un point mesuré, la surface est laissée vide, sauf sur l'eau, prolongée à plat.
-- **Les points** montrent ce qui dépasse du sol, coloré par classe : bâtiment (6), végétation basse, moyenne et haute (3, 4, 5). Les points non classés (1) n'apparaissent qu'à plus de 60 cm du sol, et leur case est décochée au départ. S'il y a trop de points, un échantillon au hasard est gardé, mais les bâtiments restent entiers. Le bruit (classes 7 et 18) est écarté.
+- **Les points** montrent ce qui dépasse du sol, coloré par classe : bâtiment (6), végétation basse, moyenne et haute (3, 4, 5). Les points non classés (1) n'apparaissent qu'à plus de 60 cm du sol, et leur case est décochée au départ. Le bruit (classes 7 et 18) est écarté.
+- **Les arbres** y sont tous : les 31,2 millions de points de végétation, arrondis à 5 cm, sans leur intensité. `outils/arbres.py` les range en cubes emboîtés (octree), de 3,2 m à 5 cm de côté, où chaque niveau ne fait que découper le précédent : environ 2 octets par point avec la classe, 66 Mo en tout dans `docs/donnees/arbres`. La page choisit pour chaque carré de 205 m le niveau dont les cubes font environ un pixel, et ne télécharge que ce niveau et les précédents. L'image reste ainsi proche de celle de tous les points : environ 2,5 Mo d'arbres pour la vue d'ensemble sur un ordinateur, 0,5 Mo sur un téléphone. `docs/decodeur.js` décode les cubes hors du fil d'affichage.
+- **La fluidité** : vu de loin, le sol a environ six fois moins de triangles, mais les sentiers, les routes, les pistes de ski et l'eau y gardent toujours au moins un pixel de large. Pendant un mouvement, si l'appareil peine, la page dessine moins de points, puis une image moins fine ; tout revient à l'arrêt. « Quantité » fixe le nombre maximal de points d'arbres : 2, 5 ou 12 millions.
 - **Le classement** vient de règles et de cartes, sans vérification sur le terrain. Un sentier visible dans le Lidar y est suivi à sa vraie place ; sinon, il suit le GPS. Sa largeur et son axe sont dans `sources/axes-sentiers.json`, tiré du `trails.geojson` de pcd-classification. Les routes suivent aussi le Lidar, avec une largeur mesurée. Les pistes de ski de fond ont été reconnues sur les plans du club Rapido (2019) ; celles qui servent aussi de chemin ou de sentier de vélo restent dans ces classes. Le sentier peint sur le sol peut donc s'écarter de quelques mètres de la ligne dessinée.
 - **Les sentiers** sont posés sur le sol Lidar. Leur tracé vient de la médiane de plusieurs sorties GPS, et d'OpenStreetMap là où aucune sortie ne passe. Il peut s'écarter de quelques mètres du vrai sentier. Les noms des sentiers absents d'OpenStreetMap et les niveaux de difficulté d'été viennent de Trailforks et du panneau du club : vert pour facile, bleu pour intermédiaire, noir pour difficile. Longueur, montée et descente sont calculées sur ce tracé, sans compter les bosses de moins de 2 m.
 - **Les flèches** montrent le sens des sentiers à sens unique : Le Sommet, Descente des Raquettes, Le Trait de scie et La ris-ou-bêche, et l'hiver Sommet, Blizzard et Oupelaï. Les sens sont dans `sources/sens-uniques.json`.
@@ -62,7 +64,7 @@ Les tracés sont dans `sources/chemins-osm.json`, avec la requête Overpass qui 
 
 ## Licences
 
-- Lidar : © Gouvernement du Québec, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.fr). Données modifiées : reclassées, filtrées, allégées et converties.
+- Lidar : © Gouvernement du Québec, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.fr). Données modifiées : reclassées, filtrées, arrondies et converties.
 - Tracés : © contributeurs OpenStreetMap, [ODbL](https://opendatacommons.org/licenses/odbl/) ; Samuel Austin pour les données GPS des sentiers et des barrières.
 - Carte des droits fonciers : MRNF, © Gouvernement du Québec ; rôle d'évaluation 2026 ; Ville de Sept-Îles, règlement 2022-528 et matrice graphique (Géocentralis) ; mêmes tracés que ci-dessus. Consulté le 26 décembre 2026.
 - Code : Apache 2.0.

@@ -1,5 +1,8 @@
 """Essais sur un petit relief artificiel. Rien d'artificiel n'est publié."""
 import json
+import shutil
+import subprocess
+import zlib
 
 import laspy
 import numpy as np
@@ -7,6 +10,7 @@ import pytest
 from PIL import Image
 from pyproj import CRS
 
+import arbres
 import preparer
 import versions
 
@@ -61,7 +65,7 @@ def donnees(tmp_path):
     axes = tmp_path / "axes.json"
     axes.write_text(json.dumps({"axes": [{"largeur": 4, "ligne": [[x0 + 100, y0 + 200], [x0 + 300, y0 + 200]]}]}))
     preparer.main([str(tmp_path / "a.laz"), "--sortie", str(tmp_path / "s"), "--osm", str(osm),
-                   "--fatbike", str(fat), "--gps", str(gps), "--sens", str(sens), "--barrieres", str(bar), "--axes", str(axes), "--points", "50000"])
+                   "--fatbike", str(fat), "--gps", str(gps), "--sens", str(sens), "--barrieres", str(bar), "--axes", str(axes)])
     s = tmp_path / "s"
     return s, json.loads((s / "meta.json").read_text())
 
@@ -76,34 +80,77 @@ def test_terrain(donnees):
     assert alt[25, 50] == pytest.approx(50 + 10 + 22.5, abs=.15)
 
 
-def test_points(donnees):
+def inflater(s, nom):
+    return np.frombuffer(zlib.decompress((s / "arbres" / f"{nom}.bin").read_bytes(), -15), "u1")
+
+
+def attendus(chemin, m):
+    """Cubes de 5 cm occupés par la végétation : x, y, z depuis le coin nord-ouest et alt_min."""
+    las = laspy.read(chemin)
+    g = np.asarray(las.classification) == 5
+    p = np.stack([np.asarray(las.x) - m["ouest"], m["nord"] - np.asarray(las.y), np.asarray(las.z) - m["alt_min"]], 1)[g]
+    return {tuple(c) for c in np.floor(np.minimum(p, m["largeur"] - 1e-3) / arbres.FIN).astype(int).tolist()}   # le bord est ramené dedans
+
+
+DECODER = """
+const fs = require('fs'), [, code, dossier] = process.argv, lire = n => fs.readFileSync(dossier + '/' + n);
+const foret = JSON.parse(lire('arbres/arbres.json')), meta = JSON.parse(lire('meta.json')), t = lire('terrain.bin');
+let fini;
+globalThis.postMessage = d => d.besoin ? onmessage({ data: { nom: d.besoin, brut: lire('arbres/' + d.besoin) } }) : fini(d);
+(0, eval)(fs.readFileSync(code, 'utf8'));
+(async () => {
+  const sortie = [];
+  await onmessage({ data: { meta, arbres: foret, terrain: new Uint16Array(t.buffer.slice(t.byteOffset, t.byteOffset + t.length)) } });
+  for (const [r, e] of foret.regions.entries()) for (let q = 0; q < 4; q++) for (let n = 0; n < 6; n++) if (e.n[q][n]) {
+    const d = await new Promise(oui => { fini = oui; onmessage({ data: { r, q, n } }); });
+    if (d.erreur) throw d.erreur;
+    for (let k = 0; k < d.s.length; k += 4) sortie.push(n, d.s[k] + e.x * 16384, d.s[k + 1] + e.y * 16384, d.s[k + 2], d.s[k + 3] & 255, d.s[k + 3] >> 8);
+  }
+  process.stdout.write(Buffer.from(new Int32Array(sortie).buffer));
+})();
+"""
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node absent")
+def test_arbres(donnees):
+    """La page retrouve tous les points de végétation, à 5 cm près, avec leur classe et leur hauteur."""
     s, m = donnees
-    assert 48_000 < m["points_gardes"] < 52_000 < m["points_hors_sol"]
-    b = next(b for b in m["blocs"] if b["x"] == 0 and b["y"] == 0)
-    n = b["n"][2]
-    brut = (s / "points" / f"{b['id']}-2.bin").read_bytes()
-    assert len(brut) == n * 9
-    p = np.frombuffer(brut[:n * 6], "<u2").reshape(-1, 3)
-    x, y, z = p[:, 0] / 100, 500 - p[:, 1] / 100, p[:, 2] / 100 + m["alt_min"]
-    # seulement les arbres : ni sol, ni bruit
-    assert np.abs(z - (50 + x * .1 + y * .05 + 10)).max() < .05
-    assert set(brut[n * 8:]) == {5}
-    h = np.frombuffer(brut[n * 6:n * 8], "u1").reshape(-1, 2)[:, 0] / 5
-    mesure = np.hypot(x - 250, y - 250) > 65        # hors du trou, où le sol est interpolé
-    assert np.abs(h - 10)[mesure].max() < .5
+    brut = subprocess.run(["node", "-e", DECODER, "--", str(versions.DOCS / "decodeur.js"), str(s)], capture_output=True, check=True).stdout
+    niveau, x, y, z, classe, h = np.frombuffer(brut, "<i4").reshape(-1, 6).T
+    vrais = attendus(s.parent / "a.laz", m)
+    assert set(classe) == {5}
+    for n, b in enumerate(arbres.BITS):              # centre d'un cube, en pas de 2,5 cm
+        g = niveau == n
+        cubes = [tuple(c) for c in (np.stack([x, y, z], 1)[g] >> b + 1).tolist()]
+        assert len(cubes) == len(set(cubes)) and set(cubes) == {tuple(v >> b for v in c) for c in vrais}
+    fin = (niveau == 5) & (np.hypot(x / 40 - 250, y / 40 - 250) > 65)   # hors du trou, où le sol est interpolé
+    assert np.abs(h[fin] / 5 - 10).max() < .5
+    assert json.loads((s / "arbres" / "arbres.json").read_text())["points"] == (np.asarray(laspy.read(s.parent / "a.laz").classification) == 5).sum()
 
 
-def test_classes(donnees):
-    """Les bâtiments sont tous dans le premier niveau de détail ; sentiers, routes et pistes de ski sont dans la surface."""
+def test_cubes():
+    """Trois points, deux dans le même cube de 5 cm : un octet d'occupation par cube découpé."""
+    cles = np.sort(np.array([0, 0, 7]))
+    assert arbres.occupation(cles, 1, 0) == bytes([0b10000001])
+    v, c = arbres.cubes(cles, np.array([0, 0, 2], "u1"), 0)
+    assert (v.tolist(), c.tolist()) == ([0, 7], [0, 2])
+    assert arbres.resserrer(arbres.etaler(np.array([1234, 59999]), 16), 16).tolist() == [1234, 59999]
+
+
+def test_autres_points(donnees, tmp_path):
+    """Les bâtiments sont gardés en entier ; les points non classés, dans la limite demandée."""
     s, m = donnees
     assert m["classes"]["64"] == m["classes"]["11"] == m["classes"]["65"] == m["classes"]["6"] == 100
-    vus = {}
-    for b in m["blocs"]:
-        for k, n in enumerate(b["n"]):
-            for c in (s / "points" / f"{b['id']}-{k}.bin").read_bytes()[n * 8:]:
-                vus[k, c] = vus.get((k, c), 0) + 1
-    assert vus[0, 6] == 100
-    assert {c for _, c in vus} == {5, 6}
+    foret = json.loads((s / "arbres" / "arbres.json").read_text())
+    assert (foret["batiments"]["n"], foret["non-classes"]["n"]) == (100, 0)
+    o = inflater(s, "batiments").reshape(10, 100).astype(int)
+    x, y, z = ((o[k] | o[k + 1] << 8 | o[k + 2] << 16) / 100 for k in (0, 3, 6))
+    assert np.abs(z + m["alt_min"] - (50 + x * .1 + (500 - y) * .05 + 4)).max() < .05
+    # tuiles jamais reclassées : aucun arbre, seulement des points non classés
+    n, terrain = 1000, np.fromfile(s / "terrain.bin", "<u2")
+    lire = lambda: [(np.full(n, 100.), np.full(n, 100.), np.linspace(0, 300, n), np.ones(n, int), np.arange(n))]
+    foret = arbres.ecrire(lire, terrain, m, tmp_path / "arbres", 50)
+    assert (foret["points"], foret["regions"], foret["non-classes"]["n"]) == (0, [], 50)
 
 
 def test_surface(donnees):

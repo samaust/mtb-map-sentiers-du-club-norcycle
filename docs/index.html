@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="fr" data-version="4b94348240">
+<html lang="fr" data-version="0b7481151a">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sentiers Norcycle en 3D</title>
-<script type="application/json" id="versions">{"meta.json": "482c345e47", "terrain.bin": "90465b3654", "ombrage.png": "8603afee47", "nature.png": "4789b82fd5", "intensite.png": "d161bcd190", "sentiers.json": "7bd07d2b57", "barrieres.json": "f5c623c915", "parcours.json": "95305f0163", "velo.json": "e088d2021e", "points": "9122782eaa"}</script>
+<script type="application/json" id="versions">{"meta.json": "a4c68beb71", "terrain.bin": "90465b3654", "ombrage.png": "8603afee47", "nature.png": "4789b82fd5", "intensite.png": "d161bcd190", "sentiers.json": "7bd07d2b57", "barrieres.json": "f5c623c915", "parcours.json": "95305f0163", "velo.json": "e088d2021e", "arbres": "779a568cfd"}</script>
 <script>
 // Le navigateur peut garder une ancienne page : on demande au serveur si elle a changé, et on recharge une seule fois.
 fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.text() : '').then(html => {
@@ -22,6 +22,7 @@ fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.tex
 "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}
 </script>
 <link rel="modulepreload" id="module-balade" href="balade.js?v=5f67810c5a">
+<link rel="prefetch" id="decodeur" href="decodeur.js?v=ae9aaec110">
 </head>
 <body>
 <main id="scene" aria-label="Vue 3D du secteur"><div id="noms" aria-hidden="true"></div><span id="ici" hidden>Vélo</span></main>
@@ -81,16 +82,17 @@ fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.tex
           <option value="1">Altitude</option>
           <option value="2">Intensité du retour</option>
         </select></label>
+      <p id="sans-intensite" hidden>L'intensité n'est pas gardée pour les arbres : ils restent colorés par classe.</p>
       <div id="bloc-classes">
         <div id="classes" class="classes" role="group" aria-label="Classes de points"></div>
         <button id="arbres">Retirer les arbres</button>
       </div>
       <label class="champ">Quantité
-        <select id="densite"><option value="1">Légère</option><option value="2">Moyenne</option><option value="3">Complète</option></select></label>
+        <select id="densite"><option value="1">Légère</option><option value="2">Moyenne</option><option value="3">Élevée</option></select></label>
     </fieldset>
     <footer>
       <p id="provenance"></p>
-      <p>Lidar : © Gouvernement du Québec, <a href="https://creativecommons.org/licenses/by/4.0/deed.fr">CC BY 4.0</a>, données reclassées et allégées.
+      <p>Lidar : © Gouvernement du Québec, <a href="https://creativecommons.org/licenses/by/4.0/deed.fr">CC BY 4.0</a>, données reclassées, positions des arbres arrondies à 5 cm.
       Classement par règles et cartes, sans vérification sur le terrain ; là où le Lidar ne montre pas un sentier, sa place est choisie d'après le GPS. Le nombre à côté d'une classe compte tous les points du levé.
       Tracés : © <a href="https://www.openstreetmap.org/copyright">contributeurs OpenStreetMap</a>, ODbL ; Samuel Austin pour les données GPS des sentiers et des barrières. Ils peuvent s'écarter de quelques mètres du vrai sentier. Niveaux de difficulté d'été : <a href="https://www.trailforks.com/region/sentiers-du-club-norcycle/">Trailforks</a> et panneau du club.</p>
       <p>Fatbike : Oupelaï et quelques raccords sont relevés sur la <a href="https://norcycle.myshopify.com/pages/etat-des-sentiers">carte d'hiver du club</a>, qui donne aussi l'état des sentiers. Écart possible : 15 m.</p>
@@ -142,6 +144,6 @@ fetch(location.href.split('#')[0], { cache: 'no-cache' }).then(r => r.ok ? r.tex
   d.onclick = e => { if (e.target === d) d.close(); };
 }
 </script>
-<script type="module" src="app.js?v=e2b0846585"></script>
+<script type="module" src="app.js?v=8b2305df5e"></script>
 </body>
 </html>

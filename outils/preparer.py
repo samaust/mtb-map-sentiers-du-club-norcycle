@@ -9,14 +9,13 @@ Produit, à partir des vrais points seulement :
   ombrage.png     R = relief ombré à 1 m, V = distance au bord de l'eau, B = sol interpolé
   intensite.png   intensité du retour au sol, lissée, à 2 m
   nature.png      distance au bord des sentiers (R), des routes (V) et des pistes de ski (B), à 1 m
-  points/*.bin    points au-dessus du sol, avec leur classe, par bloc et niveau de détail
+  arbres/         tous les points de végétation en octree compressé, bâtiments et points non classés (arbres.py)
   sentiers.json   chemins OpenStreetMap et sentiers de fatbike posés sur le sol Lidar
   barrieres.json  barrières posées sur le sol Lidar
   parcours.json   axes des sentiers à parcourir pendant la balade à vélo
 """
 import argparse
 import json
-import shutil
 from pathlib import Path
 
 import laspy
@@ -26,18 +25,16 @@ from pyproj import CRS, Transformer
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
+import arbres
+
 BRUIT = (7, 18)
-SOL, BATIMENT, EAU, ROUTE, SENTIER, SKI = 2, 6, 9, 11, 64, 65
-VEGETATION = (3, 4, 5)
+SOL, EAU, ROUTE, SENTIER, SKI = 2, 9, 11, 64, 65
 SURFACE = (SOL, EAU, ROUTE, SENTIER, SKI)     # classes qui forment le terrain
-ENTIERES = (BATIMENT,)       # classes gardées sans échantillonnage, dès le premier niveau de détail
 VIDE = 65535
 # Sentiers de marche : Sentier à Jo, puis Sentier du belvédère abandonné et son pont
 EXCLUS = {793635172, 919968120, 919968121, 919968122}
-BLOC = 500          # côté d'un bloc, en mètres (au plus 510, pour les index à 16 bits de la page)
+BLOC = 500          # côté d'un bloc du maillage, en mètres (au plus 510, pour les index à 16 bits de la page)
 PAS = 2             # pas du maillage du terrain, en mètres
-HAUT_MIN = 0.6      # points non classés : plus bas, la surface du sol montre déjà le point
-NIVEAUX = (0.15, 0.35, 0.50)  # part des points dans chaque niveau de détail
 TROU_MAX = 25       # au-delà de cette distance d'un point au sol, le terrain est laissé vide
 
 
@@ -199,66 +196,6 @@ def bord_axes(source, emprise, forme):
     sortie = np.full(forme, 99.)
     sortie[y, x] = (d - demi[i]).min(1)
     return sortie
-
-
-def ecrire_points(lire, mnt, meta, dossier, budget):
-    """Garde environ `budget` points hors de la surface, choisis au hasard, en blocs et en niveaux.
-
-    Les bâtiments sont gardés en entier."""
-    hauteur, largeur = mnt.shape
-    alea = np.random.default_rng(29)
-    colonnes = int(np.ceil(largeur / BLOC))
-    alt = meta["alt_min"]
-    morceaux = []
-    for x, y, z, classe, intensite in lire():
-        g = ~np.isin(classe, SURFACE)
-        x, y, z, intensite, classe = x[g], y[g], z[g], intensite[g], classe[g]
-        h = z - echantillon(mnt, x, y)
-        g = (h >= HAUT_MIN) | np.isin(classe, VEGETATION + ENTIERES)
-        x, y, z, intensite, classe, h = x[g], y[g], z[g], intensite[g], classe[g], h[g]
-        x = np.clip(x, 0, largeur - 1e-3)
-        y = np.clip(y, 0, hauteur - 1e-3)
-        bx, by = (x // BLOC).astype(int), (y // BLOC).astype(int)
-        t = np.empty(len(x), [("b", "u4"), ("x", "<u2"), ("y", "<u2"), ("z", "<u2"),
-                              ("h", "u1"), ("i", "<u2"), ("c", "u1")])
-        t["b"] = bx + colonnes * by
-        t["x"] = (x - bx * BLOC) * 100          # centimètres dans le bloc
-        t["y"] = (y - by * BLOC) * 100
-        t["z"] = np.clip((z - alt) * 100, 0, 65535)
-        t["h"] = np.clip(np.round(h * 5), 0, 255)   # pas de 20 cm
-        t["i"] = intensite
-        t["c"] = np.where(classe <= BATIMENT, classe, 1)
-        morceaux.append(t)
-    t = np.concatenate(morceaux)
-    hors_sol = len(t)
-    entiere = np.isin(t["c"], ENTIERES)
-    if hors_sol > budget:
-        part = max(0, budget - entiere.sum()) / max(1, (~entiere).sum())
-        garde = entiere | (alea.random(hors_sol) < part)
-        t, entiere = t[garde], entiere[garde]
-    bas, haut = np.percentile(t["i"], (2, 98)) if len(t) else (0, 1)
-    intensite = np.clip((t["i"] - bas) / max(haut - bas, 1) * 255, 0, 255).astype("u1")
-    ordre = np.lexsort((np.where(entiere, -1, alea.random(len(t))), t["b"]))
-    t, intensite = t[ordre], intensite[ordre]
-    dossier.mkdir(parents=True)
-    blocs = []
-    ids, debuts, comptes = np.unique(t["b"], return_index=True, return_counts=True)
-    for b, d, n in zip(ids, debuts, comptes):
-        e = int(np.isin(t["c"][d:d + n], ENTIERES).sum())
-        bornes = np.round(np.cumsum((0,) + NIVEAUX) * (n - e)).astype(int) + e
-        bornes[0] = 0
-        niveaux = []
-        for k in range(len(NIVEAUX)):
-            s = slice(d + bornes[k], d + bornes[k + 1])
-            p = t[s]
-            (dossier / f"{b}-{k}.bin").write_bytes(b"".join((
-                np.stack([p["x"], p["y"], p["z"]], 1).tobytes(),
-                np.stack([p["h"], intensite[s]], 1).tobytes(), p["c"].tobytes())))
-            niveaux.append(len(p))
-        z = t["z"][d:d + n]
-        blocs.append({"id": int(b), "x": int(b % colonnes) * BLOC, "y": int(b // colonnes) * BLOC,
-                      "z": [int(z.min()), int(z.max())], "n": niveaux})
-    return blocs, hors_sol
 
 
 def denivele(z, seuil=2.0):
@@ -460,7 +397,7 @@ def main(args=None):
     a.add_argument("--sens", type=Path, default=Path(__file__).parent.parent / "sources/sens-uniques.json")
     a.add_argument("--barrieres", type=Path, default=Path(__file__).parent.parent / "sources/barrieres.json")
     a.add_argument("--axes", type=Path, default=Path(__file__).parent.parent / "sources/axes-sentiers.json")
-    a.add_argument("--points", type=int, default=6_000_000, help="nombre maximal de points gardés")
+    a.add_argument("--points", type=int, default=1_000_000, help="nombre maximal de points non classés gardés")
     a.add_argument("--epsg", type=int, default=2948, help="utilisé si le fichier LAZ ne déclare rien")
     a = a.parse_args(args)
 
@@ -473,8 +410,6 @@ def main(args=None):
     print("Points par classe :", {i: int(n) for i, n in enumerate(classes) if n})
     print(f"Sol mesuré sur {mesure.mean():.0%} des cellules de 1 m, vide sur {vide.mean():.1%}")
 
-    points = a.sortie / "points"
-    shutil.rmtree(points, ignore_errors=True)
     a.sortie.mkdir(parents=True, exist_ok=True)
     alt_min = float(np.floor(mnt[~vide].min()) - 5)
 
@@ -484,7 +419,8 @@ def main(args=None):
     trous = np.pad(vide, 1, mode="edge")
     trous = trous[:-1, :-1] | trous[1:, :-1] | trous[:-1, 1:] | trous[1:, 1:]
     z = np.where(trous, VIDE, np.clip(np.round((coins - alt_min) * 100), 0, VIDE - 1)).astype("<u2")
-    (a.sortie / "terrain.bin").write_bytes(z[::PAS, ::PAS].tobytes())
+    terrain = z[::PAS, ::PAS]
+    (a.sortie / "terrain.bin").write_bytes(terrain.tobytes())
     Image.fromarray(np.dstack([(ombrer(mnt) * 255).astype("u1"), coder(bord(eau)),
                                (~mesure).astype("u1") * 255])).save(a.sortie / "ombrage.png")
     Image.fromarray((intensite * 255).astype("u1")).reduce(2).save(a.sortie / "intensite.png")
@@ -499,8 +435,7 @@ def main(args=None):
             "epsg": crs.to_epsg(), "crs": crs.name, "crs_declare": declare,
             "tuiles": [f.stem for f in fichiers], "points_source": int(total),
             "classes": {int(c): int(classes[c]) for c in np.flatnonzero(classes)}}
-    meta["blocs"], meta["points_hors_sol"] = ecrire_points(lire, mnt, meta, points, a.points)
-    meta["points_gardes"] = sum(sum(b["n"]) for b in meta["blocs"])
+    foret = arbres.ecrire(lire, terrain, meta, a.sortie / "arbres", a.points)
     sentiers = poser_sentiers(a.osm, a.fatbike, a.gps, a.sens, crs, emprise, mnt, vide)
     (a.sortie / "sentiers.json").write_text(json.dumps(sentiers, ensure_ascii=False, separators=(",", ":")))
     parcours = poser_parcours(a.axes, a.sens, sentiers, emprise) if a.axes and a.axes.exists() else []
@@ -509,7 +444,8 @@ def main(args=None):
         poser_barrieres(a.barrieres, crs, emprise, mnt, vide), ensure_ascii=False, separators=(",", ":")))
     (a.sortie / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, separators=(",", ":")))
     poids = sum(f.stat().st_size for f in a.sortie.rglob("*") if f.is_file())
-    print(f"{meta['points_gardes']:,} points gardés sur {meta['points_hors_sol']:,} hors de la surface, {poids / 1e6:.0f} Mo dans {a.sortie}")
+    print(f"{foret['points']:,} points de végétation, {foret['batiments']['n']:,} de bâtiment et "
+          f"{foret['non-classes']['n']:,} non classés, {poids / 1e6:.0f} Mo dans {a.sortie}")
 
 
 if __name__ == "__main__":

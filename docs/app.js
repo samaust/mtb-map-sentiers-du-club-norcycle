@@ -37,15 +37,16 @@ async function lire(nom, suivi) {
 }
 
 async function demarrer() {
-  let meta, hauteurs, sentiers, barrieres, parcours, ombrage, nature, intensite;
+  let meta, hauteurs, sentiers, barrieres, parcours, foret, ombrage, nature, intensite;
   try {
     meta = await (await lire('meta.json')).json();
     const total = (meta.largeur / meta.pas + 1) * (meta.hauteur / meta.pas + 1) * 2;
-    [hauteurs, sentiers, barrieres, parcours, ombrage, nature, intensite] = await Promise.all([
+    [hauteurs, sentiers, barrieres, parcours, foret, ombrage, nature, intensite] = await Promise.all([
       lire('terrain.bin', n => dire(`Chargement du relief… ${Math.round(100 * n / total)} %`)).then(b => new Uint16Array(b)),
       lire('sentiers.json').then(r => r.json()),
       lire('barrieres.json').then(r => r.json()),
       lire('parcours.json').then(r => r.json()),
+      lire('arbres/arbres.json').then(r => r.json()),
       ...['ombrage.png', 'nature.png', 'intensite.png'].map(n => new THREE.TextureLoader().loadAsync(adresse(n)))]);
   } catch (e) {
     console.error(e);
@@ -79,7 +80,38 @@ async function demarrer() {
     return (p + q < 1 ? a + (b - a) * p + (c - a) * q : d + (c - d) * (1 - p) + (b - d) * (1 - q)) / 100;
   }
 
-  for (const t of [ombrage, nature, intensite]) { t.colorSpace = THREE.NoColorSpace; t.anisotropy = rendu.capabilities.getMaxAnisotropy(); }
+  // Images réduites pour la vue de loin. Les distances au bord (eau, sentiers, routes, ski) y gardent leur maximum, pas leur
+  // moyenne : une voie étroite fait toujours au moins un pixel et sa couleur reste visible à toute distance.
+  function reduire(t, maxi) {
+    const { width: l, height: h } = t.image, c = Object.assign(document.createElement('canvas'), { width: l, height: h }), x = c.getContext('2d', { willReadFrequently: true });
+    x.drawImage(t.image, 0, 0);
+    let a = { data: new Uint8Array(x.getImageData(0, 0, l, h).data.buffer), width: l, height: h };
+    c.width = c.height = 0;
+    const tous = [a];
+    while (a.width > 1 || a.height > 1) {
+      const L = Math.max(1, a.width >> 1), H = Math.max(1, a.height >> 1), d = new Uint8Array(L * H * 4), rx = a.width / L, ry = a.height / H, e = a.data;
+      for (let j = 0, o = 0; j < H; j++) {
+        const j0 = Math.floor(j * ry), j1 = Math.min(a.height, Math.ceil((j + 1) * ry));
+        for (let i = 0; i < L; i++, o += 4) {
+          const i0 = Math.floor(i * rx), i1 = Math.min(a.width, Math.ceil((i + 1) * rx)), n = (i1 - i0) * (j1 - j0);
+          let s0 = 0, s1 = 0, s2 = 0, m0 = 0, m1 = 0, m2 = 0;
+          for (let v = j0; v < j1; v++) for (let u = i0; u < i1; u++) {
+            const p = (v * a.width + u) * 4, A = e[p], B = e[p + 1], C = e[p + 2];
+            s0 += A; s1 += B; s2 += C; if (A > m0) m0 = A; if (B > m1) m1 = B; if (C > m2) m2 = C;
+          }
+          d[o] = maxi[0] ? m0 : s0 / n; d[o + 1] = maxi[1] ? m1 : s1 / n; d[o + 2] = maxi[2] ? m2 : s2 / n; d[o + 3] = 255;
+        }
+      }
+      tous.push(a = { data: d, width: L, height: H });
+    }
+    const r = new THREE.DataTexture(tous[0].data, l, h);
+    Object.assign(r, { mipmaps: tous, generateMipmaps: false, flipY: true, magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, needsUpdate: true });
+    r.onUpdate = () => { r.mipmaps = []; r.image = { data: null, width: l, height: h }; r.onUpdate = null; };   // copie libérée une fois dans la carte graphique
+    t.dispose();
+    return r;
+  }
+  ombrage = reduire(ombrage, [0, 1, 0]); nature = reduire(nature, [1, 1, 1]);
+  for (const t of [ombrage, nature, intensite]) { t.colorSpace = THREE.NoColorSpace; t.anisotropy = Math.min(4, rendu.capabilities.getMaxAnisotropy()); }
   // couleur par code LAS, pour la surface et les points ; w = 0 : classe cachée
   const teintes = Array.from({ length: 66 }, () => new THREE.Vector4(.56, .57, .61, 1));
   const rampe = `
@@ -99,7 +131,7 @@ async function demarrer() {
       float h(vec2 q){ q=fract(q*vec2(.1031,.1030)); float k=dot(q,q.yx+33.33); q+=k; return fract((q.x+q.y)*q.x*7.13); }
       float bruit(vec2 q){ vec2 i=floor(q),f=fract(q); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
       // d : distance au bord d'une zone, plus de .502 dedans ; bord net à toutes les échelles
-      float dans(float d){ float w=max(fwidth(d)*.7,.004); return smoothstep(.502-w,.502+w,d); }
+      float dans(float d){ float w=clamp(fwidth(d)*.7,.004,.06); return smoothstep(.502-w,.502+w,d); }
       void main(){
         vec2 uv=vec2(p.x/taille.x+.5,.5-p.z/taille.y);
         vec3 o=texture2D(ombre,uv).rgb;
@@ -112,10 +144,13 @@ async function demarrer() {
         if(mode==0||mode==1) c=mix(c,vec3(.27,.50,.58)*(.55+.55*o.r),o.g);
         // voies toujours calculées : fwidth n'est pas défini dans une branche
         vec2 q=p.xz+taille*.5;
-        vec3 n=texture2D(nature,uv).rgb+(bruit(q*2.3)-.5)*.045;            // bords un peu irréguliers
+        vec3 n=texture2D(nature,uv).rgb;
+        if(loin<400.) n+=(bruit(q*2.3)-.5)*.045*(1.-smoothstep(250.,400.,loin));   // bords un peu irréguliers, de près seulement
         vec3 voies=vec3(dans(n.r)*classes[64].a,dans(n.g)*classes[11].a,dans(n.b)*classes[65].a);
         if(mode==4){
-          float grain=(bruit(q*9.)-.5)*.30*(1.-smoothstep(15.,60.,loin))+(bruit(q*1.7)-.5)*.22*(1.-smoothstep(80.,300.,loin));
+          float grain=0.;
+          if(loin<60.) grain=(bruit(q*9.)-.5)*.30*(1.-smoothstep(15.,60.,loin));
+          if(loin<300.) grain+=(bruit(q*1.7)-.5)*.22*(1.-smoothstep(80.,300.,loin));
           c=mix(vec3(.725,.553,.361),vec3(.553,.396,.251),balade)*(.80+.35*texture2D(intensite,uv).r);
           c=mix(c,classes[65].rgb,voies.b); c=mix(c,classes[11].rgb,voies.g);
           c=mix(c,mix(vec3(.239,.573,.863),vec3(.071,.247,.471),balade),o.g*(1.-voies.r)); c=mix(c,classes[64].rgb,voies.r);
@@ -140,11 +175,35 @@ async function demarrer() {
     }
     return new THREE.BufferAttribute(new Uint16Array(t), 1);
   };
-  const commun = new Map();
+  // Relief vu de loin : des carrés de 8 m en éventail autour de leur centre, soit huit fois moins de triangles.
+  // Un côté qui touche un bord ou un carré resté entier garde tous ses sommets : aucune fente.
+  const GROS = 4;
+  const mailleLegere = (l, h, ok) => {
+    const t = [], w = l + 1, nl = l / GROS | 0, nh = h / GROS | 0, large = new Uint8Array(nl * nh);
+    for (let j = 0; j < nh; j++) for (let i = 0; i < nl; i++) {
+      let bon = 1;
+      for (let b = 0; b <= GROS; b++) for (let a = 0; a <= GROS; a++) if (!ok((j * GROS + b) * w + i * GROS + a)) bon = 0;
+      large[j * nl + i] = bon;
+    }
+    const gros = (i, j) => i >= 0 && j >= 0 && i < nl && j < nh && large[j * nl + i];
+    for (let j = 0; j < h; j++) for (let i = 0; i < l; i++) {
+      if (gros(i / GROS | 0, j / GROS | 0)) continue;
+      const a = j * w + i, b = a + 1, c = a + w, d = c + 1;
+      if (ok(a) && ok(c) && ok(b)) t.push(a, c, b);
+      if (ok(b) && ok(c) && ok(d)) t.push(b, c, d);
+    }
+    for (let j = 0; j < nh; j++) for (let i = 0; i < nl; i++) if (gros(i, j)) {
+      const o = j * GROS * w + i * GROS, m = o + (GROS / 2) * (w + 1);
+      for (const [debut, pas, voisin] of [[o, w, gros(i - 1, j)], [o + GROS * w, 1, gros(i, j + 1)], [o + GROS * w + GROS, -w, gros(i + 1, j)], [o + GROS, -1, gros(i, j - 1)]])
+        for (let k = 0, q = voisin ? GROS : 1; k < GROS; k += q) t.push(m, debut + k * pas, debut + (k + q) * pas);
+    }
+    return new THREE.BufferAttribute(new Uint16Array(t), 1);
+  };
+  const commun = new Map(), blocs = [];
   for (let j0 = 0; j0 < rangees - 1; j0 += parBloc) for (let i0 = 0; i0 < colonnes - 1; i0 += parBloc) {
     const l = Math.min(parBloc, colonnes - 1 - i0), h = Math.min(parBloc, rangees - 1 - j0);
     const pos = new Float32Array((l + 1) * (h + 1) * 3), pente = new Uint8Array((l + 1) * (h + 1));
-    let troue = false;
+    let troue = false, leger;
     for (let j = 0, k = 0; j <= h; j++) for (let i = 0; i <= l; i++, k++) {
       const I = i0 + i, J = j0 + j, v = haut(I, J);
       const e = haut(I + 1, J), o = haut(I - 1, J), s = haut(I, J + 1), n = haut(I, J - 1);
@@ -157,15 +216,19 @@ async function demarrer() {
     if (troue) {
       const ok = k => !Number.isNaN(pos[k * 3 + 1]);
       g.setIndex(maille(l, h, (a, b, c) => ok(a) && ok(b) && ok(c)));
+      leger = mailleLegere(l, h, ok);
       for (let k = 1; k < pos.length; k += 3) if (Number.isNaN(pos[k])) pos[k] = 0;
     } else {
       const cle = l + 'x' + h;
-      if (!commun.has(cle)) commun.set(cle, maille(l, h, () => true));
-      g.setIndex(commun.get(cle));
+      if (!commun.has(cle)) commun.set(cle, [maille(l, h, () => true), mailleLegere(l, h, () => true)]);
+      g.setIndex(commun.get(cle)[0]); leger = commun.get(cle)[1];
     }
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('pente', new THREE.BufferAttribute(pente, 1));
-    monde.add(new THREE.Mesh(g, matSol));
+    const b = new THREE.Mesh(g, matSol);
+    g.computeBoundingBox();
+    blocs.push({ g, boite: g.boundingBox, entier: g.index, leger });
+    monde.add(b);
   }
 
   /* ---------- sentiers ----------
@@ -266,88 +329,193 @@ async function demarrer() {
   const visible = s => $('voir-' + s.usage).checked;
   reperes.sort((a, b) => b.longueur - a.longueur);
 
-  /* ---------- points ---------- */
-  const uPoints = { classes: { value: teintes }, mode: { value: 0 }, echelle: { value: 1 }, grain: { value: 1 }, alt: { value: new THREE.Vector2(...amplitude) },
+  /* ---------- points ----------
+     Arbres : tous les points du levé, rangés en cubes emboîtés (octree). Chaque quart de région (204,8 m de côté)
+     montre le niveau dont les cubes couvrent à peine un pixel : l'image est à très peu près celle de tous les points,
+     mais seul ce qui se voit est téléchargé et dessiné. */
+  const NIVEAU = [3.2, 1.6, .8, .4, .2, .05];    // côté des cubes, en mètres
+  const FEUILLE = .48;                           // diamètre d'un point de végétation, en mètres
+  const TOLERANCE = [1.5, 1.5, 1.5, 1.5, 2];     // taille permise d'un cube à l'écran, en pixels, avant de passer au niveau suivant
+  const BUDGET = { 1: 2e6, 2: 5e6, 3: 12e6 };    // points dessinés au plus
+  const uPoints = { classes: { value: teintes }, mode: { value: 0 }, echelle: { value: 1 }, alt: { value: new THREE.Vector2(...amplitude) },
     balade: { value: 0 }, devant: { value: new THREE.Vector3(0, 0, -5) } };
-  const matPoints = new THREE.ShaderMaterial({
-    uniforms: uPoints, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc,
-    vertexShader: `attribute vec2 infos; attribute float classe; uniform vec4 classes[66]; uniform int mode; uniform float echelle,grain,balade; uniform vec3 devant; uniform vec2 alt; varying vec3 c; ${rampe}
+  // lecture : ce qui distingue les arbres (cubes) des autres points ; donne lieu, k (classe), h (hauteur), lum (intensité) et taille (m)
+  const matiere = (entete, lecture, plus = {}) => new THREE.ShaderMaterial({
+    uniforms: { ...uPoints, ...plus }, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc,
+    vertexShader: `${entete} uniform vec4 classes[66]; uniform int mode; uniform float echelle,balade; uniform vec3 devant; uniform vec2 alt; varying vec3 c; ${rampe}
       void main(){
-        int k=int(classe+.5);
+        vec3 lieu; int k; float h,lum,taille,altitude; ${lecture}
         if(classes[k].a<.5){ gl_Position=vec4(2.,2.,2.,1.); gl_PointSize=1.; return; }
-        float h=infos.x*.2;
-        vec4 m=modelViewMatrix*vec4(position.xzy,1.);
+        vec4 m=modelViewMatrix*vec4(lieu,1.);
         gl_Position=projectionMatrix*m;
-        gl_PointSize=clamp(echelle*grain/-m.z,1.5,16.);
-        if(balade>.5){                           // rien ne se place entre la caméra et le cycliste
-          if(-m.z<-devant.z+.4&&(-m.z<1.2||length(m.xy-devant.xy*(m.z/devant.z))<1.1)){ gl_Position=vec4(2.,2.,2.,1.); gl_PointSize=1.; return; }
-          gl_PointSize=clamp(echelle*min(grain,1.1)*.55/-m.z,1.5,26.);
+        gl_PointSize=clamp(echelle*taille/-m.z,1.5,balade>.5?26.:16.);
+        if(balade>.5&&-m.z<-devant.z+.4&&(-m.z<1.2||length(m.xy-devant.xy*(m.z/devant.z))<1.1)){   // rien ne se place entre la caméra et le cycliste
+          gl_Position=vec4(2.,2.,2.,1.); gl_PointSize=1.; return;
         }
         float t=clamp(h/16.,0.,1.);
         c=t<.5?mix(vec3(.13,.24,.18),vec3(.24,.44,.27),t*2.):mix(vec3(.24,.44,.27),vec3(.66,.77,.42),t*2.-1.);
-        if(mode==1) c=rampe((position.z*.01-alt.x)/(alt.y-alt.x));
-        if(mode==2) c=vec3(.12+.85*infos.y/255.);
-        if(mode==3) c=classes[k].rgb*(.84+.24*fract(sin(dot(position.xy,vec2(12.9898,78.233)))*43758.5453));
+        if(mode==1) c=rampe((altitude-alt.x)/(alt.y-alt.x));
+        if(mode==2&&lum>=0.) c=vec3(.12+.85*lum);
+        if(mode==3||mode==2&&lum<0.) c=classes[k].rgb*(.84+.24*fract(sin(dot(lieu.xz,vec2(12.9898,78.233)))*43758.5453));
       }`,
     fragmentShader: `varying vec3 c; void main(){ vec2 q=gl_PointCoord-.5; if(dot(q,q)>.25) discard; gl_FragColor=vec4(c*(1.1-.5*gl_PointCoord.y),1.); }` });
+  const matArbres = NIVEAU.map(cote => matiere('attribute vec4 cube; uniform float cote;', `
+        lieu=cube.xzy; altitude=lieu.y*.025; h=floor(cube.w/256.); k=int(cube.w-h*256.+.5); h*=.2; lum=-1.;
+        taille=max(balade>.5?.30:${FEUILLE},cote*1.15);`, { cote: { value: cote } }));
+  const matAutres = matiere('attribute vec2 infos; attribute float classe;', `
+        lieu=position; altitude=lieu.y; k=int(classe+.5); h=infos.x*.2; lum=infos.y/255.; taille=balade>.5?.5:.7;`);
   const nuage = new THREE.Group();
   monde.add(nuage);
-  const attente = meta.blocs.flatMap(b => b.n.map((n, k) => ({ b, n, k }))).filter(t => t.n);
-  let enCours = 0, affiches = 0, echecs = 0;
-  const niveauMax = () => +$('densite').value;
 
-  function charger() {
-    const c = controles.target;
-    while (enCours < 6 && $('voir-points').checked) {
-      let meilleur = -1, score = Infinity;
-      attente.forEach((t, i) => {
-        if (t.k >= niveauMax()) return;
-        const d = Math.hypot(t.b.x + meta.bloc / 2 - L / 2 - c.x, t.b.y + meta.bloc / 2 - H / 2 - c.z) + t.k * 1e5;
-        if (d < score) { score = d; meilleur = i; }
-      });
-      if (meilleur < 0) break;
-      const [t] = attente.splice(meilleur, 1);
-      enCours++;
-      lire(`points/${t.b.id}-${t.k}.bin`).then(r => r.arrayBuffer()).then(brut => ajouter(t, brut))
-        .catch(e => { console.error(e); echecs++; }).finally(() => { enCours--; charger(); compter(); });
+  const decodeur = new Worker(URL.createObjectURL(await (await fetch($('decodeur').href)).blob())), coins = foret.regions.map(r => [r.x * 409.6 - L / 2, r.y * 409.6 - H / 2]);
+  decodeur.postMessage({ meta: { pas, largeur: L, hauteur: H }, terrain: hauteurs, arbres: foret });
+  const parties = foret.regions.flatMap((e, r) => e.n.map((n, q) => {
+    const x = coins[r][0] + (q & 1) * 204.8, z = coins[r][1] + (q >> 1) * 204.8;
+    return { r, q, n, niveaux: [], demandes: 0, montre: -1, voulu: -1, vu: 0,
+      boite: new THREE.Box3(new THREE.Vector3(x, 0, z), new THREE.Vector3(x + 204.8, amplitude[1] + 30, z + 204.8)) };
+  })).filter(p => p.n[0]);
+  let enCours = 0, affiches = 0, echecs = 0, telecharge = 0, tour = 0, repos = true, pleins = 0;
+  // Points dessinés au plus pendant un mouvement : appris selon le rythme des images de l'appareil.
+  let souffle = navigator.maxTouchPoints > 0 ? 2.5e6 : Infinity, tropLourd = Infinity, finesse = 1;
+  const demander1 = (p, n) => { p.demandes |= 1 << n; enCours++; decodeur.postMessage({ r: p.r, q: p.q, n }); };
+  decodeur.onerror = e => { console.error(e.message); echecs++; compter(); };
+  decodeur.onmessage = ({ data: d }) => {
+    if (d.besoin) return void lire('arbres/' + d.besoin).then(r => r.arrayBuffer())
+      .then(brut => { telecharge += brut.byteLength; decodeur.postMessage({ nom: d.besoin, brut }, [brut]); })
+      .catch(e => { console.error(e); decodeur.postMessage({ nom: d.besoin }); });
+    const p = parties.find(p => p.r === d.r && p.q === d.q);
+    enCours--;
+    if (d.erreur) { console.error(d.erreur); echecs++; p.bloque = Math.min(p.bloque ?? 9, d.n); }   // on garde le niveau précédent
+    else {
+      p.demandes &= ~(1 << d.n);
+      const g = new THREE.BufferGeometry(), a = new THREE.BufferAttribute(d.s, 4), o = new THREE.Points(g, matArbres[d.n]);
+      a.onUpload(function () { this.array = null; });   // une seule copie, dans la carte graphique
+      g.setAttribute('cube', a); g.setDrawRange(0, p.n[d.n]);
+      o.position.set(coins[d.r][0], 0, coins[d.r][1]); o.scale.setScalar(.025);
+      o.renderOrder = 6; o.frustumCulled = false; o.visible = false;
+      nuage.add(p.niveaux[d.n] = o);
+    }
+    changer();
+  };
+  for (const p of parties) demander1(p, 0);
+
+  const tronc = new THREE.Frustum(), mat = new THREE.Matrix4(), boite = new THREE.Box3();
+  // Choisit le niveau de chaque partie visible, dans la limite de points, puis demande ce qui manque.
+  function choisirNiveaux() {
+    tour++;
+    camera.updateMatrixWorld();
+    tronc.setFromProjectionMatrix(mat.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    const vues = [], voir = $('voir-points').checked, limite = Math.min(BUDGET[$('densite').value], repos ? Infinity : souffle);
+    const utile = voir && VEGETATION.some(c => teintes[c].w > .5);
+    for (const p of parties) {
+      boite.copy(p.boite); boite.max.y *= monde.scale.y;
+      p.voulu = -1;
+      if (!utile || !tronc.intersectsBox(boite)) continue;
+      p.pixel = uPoints.echelle.value / Math.max(1, boite.distanceToPoint(camera.position));   // pixels par mètre
+      p.vu = tour; vues.push(p);
+    }
+    for (let k = 1, total = Infinity; total > limite && k < 60; k *= 1.12) {
+      total = 0;
+      for (const p of vues) {
+        p.voulu = NIVEAU.findIndex((c, n) => n === 5 || c * p.pixel <= TOLERANCE[n] * k);
+        total += p.n[p.voulu];
+      }
+    }
+    affiches = 0;
+    for (const p of parties) {
+      // le niveau voulu, sinon le meilleur plus grossier, sinon un plus fin déjà là
+      let m = p.voulu;
+      while (m >= 0 && !p.niveaux[m]) m--;
+      if (m < 0 && p.voulu >= 0) m = p.niveaux.findIndex(Boolean);
+      p.niveaux.forEach((o, n) => { o.visible = n === m; });
+      p.montre = m;
+      if (m >= 0) affiches += p.n[m];
+    }
+    nuage.visible = voir;
+    if (repos) pleins = affiches;
+    // du plus proche au plus loin : les points cachés sont écartés plus tôt
+    vues.sort((a, b) => b.pixel - a.pixel).forEach((p, i) => { const o = p.niveaux[p.montre]; if (o) o.renderOrder = 6 + i * 1e-3; });
+    for (const b of blocs) {
+      boite.copy(b.boite); boite.min.y *= monde.scale.y; boite.max.y *= monde.scale.y;
+      b.g.setIndex(monde.scale.y * uPoints.echelle.value / Math.max(1, boite.distanceToPoint(camera.position)) < 2.6 ? b.leger : b.entier);
+    }
+    // d'abord les parties les plus grossières à l'écran
+    const manque = vues.filter(p => p.montre < p.voulu && !p.demandes && !(p.bloque <= p.montre + 1))
+      .sort((a, b) => NIVEAU[Math.max(0, b.montre)] * b.pixel - NIVEAU[Math.max(0, a.montre)] * a.pixel);
+    for (const p of manque) { if (enCours >= 6) break; demander1(p, p.montre + 1); }
+    // libère les parties vues il y a le plus longtemps
+    const tous = parties.flatMap(p => p.niveaux.map((o, n) => ({ p, n, o }))).filter(t => t.n && t.o);
+    let charge = tous.reduce((s, t) => s + t.p.n[t.n], 0);
+    const plafond = Math.max(8e6, BUDGET[$('densite').value] * 2);
+    if (charge > plafond) for (const { p, n, o } of tous.filter(t => !t.o.visible).sort((a, b) => a.p.vu - b.p.vu || b.n - a.n)) {
+      if (charge <= plafond) break;
+      nuage.remove(o); o.geometry.dispose(); delete p.niveaux[n]; charge -= p.n[n];
     }
     compter();
   }
-  function ajouter({ b, n, k }, brut) {
-    if (brut.byteLength !== n * 9) throw new Error(`bloc ${b.id}-${k} : taille inattendue`);
-    const g = new THREE.BufferGeometry(), c = meta.bloc * 50;
-    g.setAttribute('position', new THREE.BufferAttribute(new Uint16Array(brut, 0, n * 3), 3));
-    g.setAttribute('infos', new THREE.BufferAttribute(new Uint8Array(brut, n * 6, n * 2), 2));
-    g.setAttribute('classe', new THREE.BufferAttribute(new Uint8Array(brut, n * 8, n), 1));
-    // la géométrie est en cm, axes permutés dans le shader : la sphère est donc fournie à la main
-    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(c, (b.z[0] + b.z[1]) / 2, c), Math.hypot(c, c, (b.z[1] - b.z[0]) / 2));
-    const p = new THREE.Points(g, matPoints);
-    p.position.set(b.x - L / 2, 0, b.y - H / 2);
-    p.scale.setScalar(.01);
-    p.renderOrder = 6;
-    p.userData.k = k;
-    p.visible = k < niveauMax();
-    nuage.add(p);
-    demander();
+  let aChoisir = true, dernierChoix = -1e9;
+  const changer = () => { aChoisir = true; demander(); };
+
+  // Bâtiments, puis points non classés seulement si on les affiche.
+  const autres = {};
+  async function chargerAutres(nom, code) {
+    if (autres[nom]) return;
+    autres[nom] = true;
+    try {
+      const brut = await (await lire(`arbres/${nom}.bin`)).arrayBuffer(), { n } = foret[nom];
+      const o = new Uint8Array(await new Response(new Blob([brut]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+      const pos = new Float32Array(n * 3), infos = new Uint8Array(n * 2), v = (c, i) => (o[c * n + i] | o[(c + 1) * n + i] << 8 | o[(c + 2) * n + i] << 16) / 100;
+      for (let i = 0; i < n; i++) {
+        const x = v(0, i) - L / 2, z = v(3, i) - H / 2, y = v(6, i);
+        pos.set([x, y, z], i * 3);
+        infos[i * 2] = Math.max(0, Math.min(255, Math.round((y - sol(x, z)) * 5))); infos[i * 2 + 1] = o[9 * n + i];
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      g.setAttribute('infos', new THREE.BufferAttribute(infos, 2));
+      g.setAttribute('classe', new THREE.BufferAttribute(new Uint8Array(n).fill(code), 1));
+      const p = new THREE.Points(g, matAutres);
+      p.renderOrder = 6; p.frustumCulled = false;
+      nuage.add(p); demander();
+    } catch (e) { console.error(e); autres[nom] = false; echecs++; compter(); }
   }
   function compter() {
-    affiches = nuage.children.reduce((s, p) => s + (p.visible ? p.geometry.attributes.position.count : 0), 0);
-    // des points plus gros quand il y en a moins, pour que la forêt reste lisible
-    uPoints.grain.value = Math.min(2.5, Math.max(.4, 1.1 * Math.sqrt(L * H / Math.max(1, affiches))));
-    const millions = (affiches / 1e6).toLocaleString('fr-CA', { maximumFractionDigits: 1 });
-    dire(!$('voir-points').checked ? 'Relief seul.' : `${millions} million${affiches >= 2e6 ? 's' : ''} de points Lidar`
-      + (enCours ? ', chargement…' : '.') + (echecs ? ` ${echecs} blocs n'ont pas pu être chargés.` : ''));
+    const fr = (v, d = 1) => v.toLocaleString('fr-CA', { maximumFractionDigits: d }), voir = $('voir-points').checked;
+    dire(!voir ? 'Relief seul.' : `${fr(affiches / 1e6)} million${affiches >= 1.95e6 ? 's' : ''} de points d'arbres à l'écran, choisis parmi ${fr(foret.points / 1e6)} millions. Arbres téléchargés : ${fr(telecharge / 1e6)} Mo`
+      + (enCours ? ', chargement…' : '.') + (echecs ? ` ${echecs} morceaux n'ont pas pu être chargés.` : ''));
   }
 
   /* ---------- rendu à la demande ---------- */
   let demande = 0, vol = null, balade = null;
   const demander = () => { demande ||= requestAnimationFrame(image); };
   const v = new THREE.Vector3();
+  // Pendant un mouvement, juste assez de points pour rester fluide ; à l'arrêt, la qualité complète revient.
+  let avantT = 0, rythme = 0, arret = 0;
+  function doser(t, bouge) {
+    const dt = t - avantT;
+    avantT = t;
+    if (bouge) {
+      clearTimeout(arret); arret = 0;
+      if (repos) { repos = false; rythme = 0; aChoisir ||= pleins > souffle; if (finesse < 1) dimensionner(); }
+      else if (dt < 1000 && !enCours) {          // les images lentes d'un chargement ne comptent pas
+        rythme = rythme ? rythme * .8 + Math.min(dt, 80) * .2 : 18;
+        // sous environ 45 images par seconde : d'abord moins de points, puis une image un peu moins fine
+        if (rythme > 23 && affiches < 1.7e6) {
+          if (finesse > .6) { finesse = Math.max(.6, finesse - .2); rythme = 18; dimensionner(); }
+        } else if (rythme > 23) {
+          tropLourd = Math.min(tropLourd, affiches); souffle = Math.max(1.4e6, affiches * Math.max(.5, 19 / rythme)); rythme = 18; aChoisir = true;
+        } else if (rythme < 17.5 && affiches > souffle * .6) souffle = Math.max(souffle, Math.min(tropLourd * .85, souffle * 1.01));
+      }
+    } else if (!repos && !arret) arret = setTimeout(() => { arret = 0; repos = true; if (finesse < 1) dimensionner(); changer(); }, 220);
+    // en mouvement, le choix se refait au plus huit fois par seconde
+    if (!bouge || aChoisir && t - dernierChoix > 60 || t - dernierChoix > 120) { aChoisir = false; dernierChoix = t; choisirNiveaux(); }
+  }
   function image(t) {
     demande = 0;
     if (balade?.active) {
       const bouge = balade.avancer(t);
       plans();
+      doser(t, bouge);
       const loin = balade.recul > 40;            // de loin, le cycliste et le sentier peint sont trop petits pour être vus
       for (const [nom, g] of Object.entries(traits)) g.visible = loin && $('voir-' + nom).checked;
       rendu.render(scene, camera);
@@ -374,6 +542,7 @@ async function demarrer() {
       curseur.position.y = hauteur * monde.scale.y;
       curseur.scale.setScalar(camera.position.distanceTo(curseur.position) * .009);
     }
+    doser(t, bouge || !!vol);
     rendu.render(scene, camera);
     placerNoms();
     $('aiguille').style.transform = `rotate(${controles.getAzimuthalAngle()}rad)`;
@@ -398,6 +567,12 @@ async function demarrer() {
     }
     return null;
   }
+  // Une colline cache-t-elle ce repère ? Calcul long : en mouvement, la réponse sert 160 ms.
+  function masque(s, dir, loin) {
+    const t = performance.now();
+    if (repos || !(t - s.vuA < 160)) { s.vuA = t - (repos ? 0 : Math.random() * 60); s.masque = !!toucher(camera.position, dir, loin - 12); }
+    return s.masque;
+  }
   function placerNoms() {
     const l = rendu.domElement.clientWidth, h = rendu.domElement.clientHeight, pris = [];
     // les barrières d'abord : les noms leur laissent la place
@@ -405,7 +580,7 @@ async function demarrer() {
       v.copy(b.ancre); v.y *= monde.scale.y;
       const loin = v.distanceTo(camera.position), dir = v.clone().sub(camera.position).normalize();
       const p = v.clone().project(camera), x = (p.x + 1) / 2 * l, y = (1 - p.y) / 2 * h;
-      const vue = $('voir-barrieres').checked && p.z < 1 && x > 0 && y > 0 && x < l && y < h && !toucher(camera.position, dir, loin - 12);
+      const vue = $('voir-barrieres').checked && p.z < 1 && x > 0 && y > 0 && x < l && y < h && !masque(b, dir, loin);
       b.el.style.visibility = vue ? 'visible' : 'hidden';
       if (vue) { pris.push([x - 12, y - 12, x + 12, y + 12]); b.el.style.transform = `translate(${x - 12}px,${y - 12}px)`; }
     }
@@ -418,11 +593,11 @@ async function demarrer() {
       v.copy(s.ancre); v.y *= monde.scale.y;
       const loin = v.distanceTo(camera.position), dir = v.clone().sub(camera.position).normalize();
       const p = v.clone().project(camera);
-      const w = s.nomEl.offsetWidth || 90, x = (p.x + 1) / 2 * l - w / 2, y = (1 - p.y) / 2 * h - 34;
+      const w = s.largeurNom ||= s.nomEl.offsetWidth,  x = (p.x + 1) / 2 * l - w / 2, y = (1 - p.y) / 2 * h - 34;
       const boite = [x - 4, y - 4, x + w + 4, y + 26];
       const libre = montrer && visible(s) && p.z < 1 && x > 0 && y > 60 && x + w < l && y + 24 < h
         && !pris.some(b => boite[0] < b[2] && boite[2] > b[0] && boite[1] < b[3] && boite[3] > b[1])
-        && !toucher(camera.position, dir, loin - 12);
+        && !masque(s, dir, loin);
       s.nomEl.style.visibility = libre ? 'visible' : 'hidden';
       if (libre) { pris.push(boite); s.nomEl.style.transform = `translate(${x}px,${y}px)`; }
     }
@@ -430,7 +605,7 @@ async function demarrer() {
   function dimensionner() {
     const l = $('scene').clientWidth, h = $('scene').clientHeight;
     if (!l || !h) return;
-    rendu.setPixelRatio(Math.min(devicePixelRatio, etroit.matches ? 1.5 : 2));
+    rendu.setPixelRatio(Math.min(devicePixelRatio, etroit.matches ? 1.5 : 2) * (repos ? 1 : finesse));
     rendu.setSize(l, h);
     camera.aspect = l / h;
     camera.updateProjectionMatrix();
@@ -616,6 +791,9 @@ async function demarrer() {
       i.style.background = teinte;
       teintes[c.code].set((v >> 16) / 255, (v >> 8 & 255) / 255, (v & 255) / 255, +c.case.checked);
       nommerArbres();
+      if (c.case.checked && c.code === 6) chargerAutres('batiments', 6);
+      if (c.case.checked && c.code === 1) chargerAutres('non-classes', 1);
+      changer();
     });
   }
   $('arbres').hidden = !arbres().length;
@@ -623,7 +801,7 @@ async function demarrer() {
     const oui = !arbres().some(c => c.case.checked);
     for (const c of arbres()) { c.case.checked = oui; c.case.dispatchEvent(new Event('input')); }
   };
-  relier('mode-points', () => { uPoints.mode.value = +$('mode-points').value; });
+  relier('mode-points', () => { uPoints.mode.value = +$('mode-points').value; $('sans-intensite').hidden = uPoints.mode.value !== 2; });
   relier('mode-sol', () => {
     const m = uSol.mode.value = +$('mode-sol').value, e = $('echelle');
     const degrade = 'linear-gradient(90deg,#29596b,#5c9985,#ded18f 50%,#cc784a,#f7f2eb)';
@@ -638,14 +816,9 @@ async function demarrer() {
     e.append(barre, texte);
   });
   $('densite').value = etroit.matches || navigator.maxTouchPoints > 0 && innerWidth < 1100 ? '1' : '3';
-  const majPoints = () => {
-    nuage.visible = $('voir-points').checked;
-    $('bloc-classes').hidden = !nuage.visible;
-    for (const p of nuage.children) p.visible = p.userData.k < niveauMax();
-    charger();
-  };
-  $('voir-points').addEventListener('input', () => { majPoints(); demander(); });
-  $('densite').addEventListener('input', () => { majPoints(); demander(); });
+  const majPoints = () => { $('bloc-classes').hidden = !$('voir-points').checked; changer(); };
+  $('voir-points').addEventListener('input', majPoints);
+  $('densite').addEventListener('input', majPoints);
   relier('ex', () => {
     const avant = monde.scale.y, apres = +$('ex').value, d = controles.target.y * (apres / avant - 1);
     monde.scale.y = apres; controles.target.y += d; camera.position.y += d;
@@ -728,7 +901,7 @@ async function demarrer() {
   };
   $('b-sentier').onchange = () => { if (balade?.active) rouler(); };
 
-  $('provenance').textContent = `Secteur de ${metres(L)} sur ${metres(H)}. ${meta.points_gardes.toLocaleString('fr-CA')} points affichés sur ${meta.points_hors_sol.toLocaleString('fr-CA')} hors de la surface du sol ; le relief vient de tous les points au sol des ${meta.points_source.toLocaleString('fr-CA')} points du levé. ${meta.crs}${meta.crs_declare ? '' : ' (supposé)'}.`;
+  $('provenance').textContent = `Secteur de ${metres(L)} sur ${metres(H)}. Les ${foret.points.toLocaleString('fr-CA')} points de végétation du levé sont tous là, arrondis à 5 cm ; la page télécharge et dessine ceux qui se voient. Le relief vient de tous les points au sol des ${meta.points_source.toLocaleString('fr-CA')} points du levé. ${meta.crs}${meta.crs_declare ? '' : ' (supposé)'}.`;
 
   dimensionner();
   const [cible, position] = cadrer(ensemble(), OBLIQUE);
