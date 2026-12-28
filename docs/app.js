@@ -719,7 +719,7 @@ async function demarrer() {
   curseur.renderOrder = 7; curseur.visible = false;
   let hauteur = 0;                               // du curseur, sans l'amplification du relief
   const contour = new THREE.Mesh(curseur.geometry, new THREE.MeshBasicMaterial({ color: '#fff', depthTest: false }));
-  contour.scale.setScalar(1.4); contour.renderOrder = 6;
+  contour.scale.setScalar(1.4); contour.renderOrder = 6.9;   // après tous les points d'arbres (6 à 6,2), juste avant le centre orange
   curseur.add(contour);
   scene.add(curseur);
   function placerScene() {
